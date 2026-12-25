@@ -38,7 +38,12 @@ h2 {font-size:21px;letter-spacing:-.5px;line-height:1.3;margin:0 0 10px;font-wei
 .message {border-left:3px solid var(--accent);padding-left:13px;overflow-wrap:anywhere}
 strong {font-size:19px;line-height:1.3;letter-spacing:-.4px;display:block}
 p {color:#c3c3cb;margin:3px 0 0;font-size:14px}
-.copy {background:var(--lime);color:#10110b;font-size:18px;font-weight:750;letter-spacing:-.5px;border-radius:8px;width:100%;height:50px;margin-top:24px}
+footer{display:flex;gap:10px;font-size:18px;font-weight:750;letter-spacing:-.5px;min-height:50px;margin-top:24px;flex-wrap:wrap}
+footer button{border-radius:8px;min-height:46px}
+footer textarea{flex-basis:100%}
+.copy {background:var(--lime);color:#10110b;flex:1}
+.save{border:1px solid #62656b;padding:0 18px;font-size:16px}
+.save:hover{background:#35373c}
 .copy:hover {background:#e1ff88}
 .copy svg {width:23px;height:23px}
 .outline {position:fixed;pointer-events:none;z-index:2147483645;border:2px solid #842eff;border-radius:8px;box-shadow:0 0 0 1px #ffffff90}
@@ -64,7 +69,7 @@ textarea {width:100%;min-height:150px;margin-top:10px;background:#222;color:whit
  :host([data-docked]) .outline svg {width:34px;height:34px;bottom:-16px;right:-16px}
  :host([data-docked]) strong {font-size:clamp(21px,1.82vw,28px)}
  :host([data-docked]) p {font-size:clamp(16px,1.37vw,21px)}
- :host([data-docked]) .copy {font-size:clamp(22px,1.8vw,28px);height:2.66em;margin-top:1.28em}
+ :host([data-docked]) footer {font-size:clamp(22px,1.8vw,28px);min-height:2.66em;margin-top:1.28em}
 }
 aside .linked {--size:clamp(14px,min(1.26vw,1.95vh),19px)}
 aside .linked .root-expression{font:500 var(--size)/1.4 var(--mono);color:#88ddff;margin:14px 0 18px;padding:10px 14px}
@@ -85,7 +90,7 @@ aside .linked .root-expression{font:500 var(--size)/1.4 var(--mono);color:#88ddf
 .linked .row.active{background:#ffb3300d;border-radius:5px}
 .linked .row.active .value{padding-right:6px}
 :host([data-docked]) .linked+.summary{margin-top:16px;padding-top:18px}
-:host([data-docked]) .linked~.copy{margin-top:20px;height:2.5em;font-size:clamp(18px,1.55vw,24px)}
+:host([data-docked]) .linked~footer{margin-top:20px;min-height:2.5em;font-size:clamp(18px,1.55vw,24px)}
 @media(min-width:851px) and (max-height:920px){
  :host([data-docked]) aside{padding-bottom:12px}
  :host([data-docked]) .dense .definition{padding:3px 0}
@@ -93,7 +98,7 @@ aside .linked .root-expression{font:500 var(--size)/1.4 var(--mono);color:#88ddf
  :host([data-docked]) .dense .formula{margin:2px 0}
  :host([data-docked]) .dense .root-expression{margin:10px 0}
  :host([data-docked]) .dense+.summary{margin-top:8px;padding-top:10px}
- :host([data-docked]) .dense~.copy{margin-top:12px}
+ :host([data-docked]) .dense~footer{margin-top:12px}
 }
 aside {display:flex;flex-direction:column}
 aside > *{flex-shrink:0}

@@ -236,7 +236,23 @@ export function panel(snapshot: Inspection, zh: boolean, close: () => void) {
   summary.append(message);
   const copy = el('button', 'copy', tr('Copy for AI', '复制给 AI'));
   copy.prepend(icon('copy'));
-  copyAction(copy, context(snapshot), zh);
-  aside.append(header, info, source, traceView(snapshot, frames, zh), summary, copy);
+  const text = context(snapshot);
+  copyAction(copy, text, zh);
+  const save = el('button', 'save', tr('Export', '导出'));
+  save.title = tr(
+    'Download this trace as text for local review or MCP',
+    '下载文本，用于本地查看或 MCP',
+  );
+  save.onclick = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const link = el('a');
+    link.href = url;
+    link.download = 'whystate-trace.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const actions = el('footer');
+  actions.append(copy, save);
+  aside.append(header, info, source, traceView(snapshot, frames, zh), summary, actions);
   return aside;
 }

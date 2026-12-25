@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 test('the inspector follows committed state, selection consumes the click, and copy reflects the current guard', async ({
@@ -27,6 +28,11 @@ test('the inspector follows committed state, selection consumes the click, and c
   await expect(panel.getByText('skipped', { exact: true })).toHaveCount(2);
   await panel.getByRole('button', { name: 'Copy for AI' }).click();
   const text = await page.evaluate(() => navigator.clipboard.readText());
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Export' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('whystate-trace.txt');
+  expect(await readFile(await file.path(), 'utf8')).toBe(text);
   expect(text).toContain('!approved: skipped');
   expect(text).toContain('const deployBlocked = checksFailed || deploying');
   expect(text).toContain(`${copied} · <Deploy checksFailed={!testsPassing || !approved} />`);

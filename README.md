@@ -65,6 +65,10 @@ The shortcut works without a browser extension. For a toolbar button, open `chro
 - **Limits.** Mutable bindings, module scope, untracked parameters and calls into other functions end a local definition chain. Comparisons, member accesses and calls remain individual operands. WhyState does not infer API origins or inspect external stores. Select the native control rendered by a custom component. A later spread that could override its disabled prop, duplicate disabled props, or an expression containing nested JSX, await, yield or direct eval can prevent instrumentation. Existing browser shortcuts or host CSS may interfere with picking.
 - **Privacy.** The inspector does not call a model, send data to a server or persist traces. Other scripts in your development page can read the flags, including those for precomputed definitions. Copied text includes project-relative paths and the original expression, including any string literals written in source. Review the clipboard before sharing it.
 
+## AI handoff
+
+Use **Copy for AI** to review and paste a trace, or **Export** to save a text snapshot for the optional [read-only MCP server](integrations/mcp/README.md). Review source literals before sharing.
+
 ## Development
 
 ```sh
