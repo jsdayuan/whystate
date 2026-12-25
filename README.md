@@ -2,7 +2,7 @@
 
 **Click a disabled button. See the condition that stopped it.** Trace a live decision through React props, local variables, state and Hooks. Give your coding agent the exact file, line and branch evidence.
 
-[Try the playground](https://jsdayuan.github.io/whystate/) · [中文](README.zh-CN.md) · [Chrome extension](https://github.com/jsdayuan/whystate/releases/latest) · [MCP setup](https://github.com/jsdayuan/whystate/tree/main/integrations/mcp)
+[Try the playground](https://jsdayuan.github.io/whystate/) · [中文](README.zh-CN.md) · [npm](https://www.npmjs.com/package/vite-plugin-whystate) · [Chrome extension](https://github.com/jsdayuan/whystate/releases/latest) · [MCP setup](https://github.com/jsdayuan/whystate/tree/main/integrations/mcp)
 
 [![A disabled button changes its reason as the tests, approval and deployment switches change](https://raw.githubusercontent.com/jsdayuan/whystate/main/docs/playground.gif)](https://jsdayuan.github.io/whystate/)
 

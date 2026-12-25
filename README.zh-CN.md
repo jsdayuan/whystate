@@ -2,7 +2,7 @@
 
 **按钮为什么点不了？** 选中它，查看 React 实际执行了哪些判断、哪一条触发了短路。你可以逐层核对源码位置，把证据交给 Codex、Claude Code 或 Cursor。
 
-[在线体验](https://jsdayuan.github.io/whystate/) · [English](README.md) · [Chrome 扩展下载](https://github.com/jsdayuan/whystate/releases/latest)
+[在线体验](https://jsdayuan.github.io/whystate/) · [English](README.md) · [npm](https://www.npmjs.com/package/vite-plugin-whystate) · [Chrome 扩展下载](https://github.com/jsdayuan/whystate/releases/latest)
 
 [![切换条件查看禁用原因](https://raw.githubusercontent.com/jsdayuan/whystate/main/docs/playground.gif)](https://jsdayuan.github.io/whystate/)
 
