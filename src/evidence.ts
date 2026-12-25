@@ -66,8 +66,11 @@ export function context(snapshot: Inspection) {
   ];
   for (const { guard, states, result, decisive } of frames) {
     if ('name' in guard) {
+      const code = guard.component
+        ? `<${guard.component} ${guard.name}={${guard.expression}} />`
+        : `const ${guard.name} = ${guard.expression}`;
       lines.push(
-        `${site.file}:${guard.line}:${guard.column} · const ${guard.name} = ${guard.expression} (truthiness: ${result})`,
+        `${guard.file ?? site.file}:${guard.line}:${guard.column} · ${code} (truthiness: ${result})`,
       );
     }
     guard.terms.forEach((term, i) => {

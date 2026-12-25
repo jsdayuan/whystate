@@ -5,7 +5,7 @@ import { styles } from './styles.js';
 const registry = createRegistry();
 
 export { capture } from '../trace.js';
-export const bind = registry.bind;
+export const { bind, pass } = registry;
 
 function install() {
   const lifetime = new AbortController();

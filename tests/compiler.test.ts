@@ -1,40 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import ts from 'typescript';
 import { context, evidence } from '../src/evidence.js';
 import { attribute, createRegistry } from '../src/trace.js';
-import { instrument, runtimeId } from '../src/transform.js';
+import { instrument } from '../src/transform.js';
+import { component } from './fixture.js';
 
 type Props = { disabled: unknown; [attribute]?: string };
 type Render = (data: unknown) => { props: Props };
-const react = import.meta.resolve('react');
-const trace = new URL('../src/trace.ts', import.meta.url).href;
-const url = (source: string) =>
-  `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const bridge = url(
-  `export {capture} from '${trace}';import {createRegistry} from '${trace}';export const {bind,decode}=createRegistry()`,
-);
-
 async function compile(
   expression: string,
   { enabled = true, setup = '' }: { enabled?: boolean; setup?: string } = {},
 ) {
-  const input = `import React from '${react}';
- export default (data:unknown) => { ${setup} return <button disabled={${expression}} />; };`;
-  const code = enabled ? instrument(input, 'Form.tsx')?.code : input;
-  assert.ok(code);
-  const js = ts.transpileModule(code.replace(runtimeId, bridge), {
-    fileName: 'Form.tsx',
-    compilerOptions: {
-      target: ts.ScriptTarget.ESNext,
-      jsx: ts.JsxEmit.React,
-      module: ts.ModuleKind.ESNext,
-    },
-  }).outputText;
-  const mod: { default: Render } = await import(url(js));
-  const { decode }: { decode: ReturnType<typeof createRegistry>['decode'] } = await import(bridge);
+  const input = `export default (data:unknown) => { ${setup} return <button disabled={${expression}} />; };`;
+  const { render, decode } = await component<Render>(input, 'Form.tsx', enabled);
   return (data: unknown) => {
-    const { props } = mod.default(data);
+    const { props } = render(data);
     return { value: props.disabled, snapshot: decode(props[attribute] ?? null) };
   };
 }

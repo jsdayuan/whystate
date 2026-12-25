@@ -3,14 +3,12 @@ import { Icon } from './Icon.js';
 
 interface Props {
   zh: boolean;
-  testsPassing: boolean;
-  approved: boolean;
+  checksFailed: boolean;
   deploying: boolean;
 }
 
-export function Deploy({ zh, testsPassing, approved, deploying }: Props) {
+export function Deploy({ zh, checksFailed, deploying }: Props) {
   const [count, setCount] = useState(0);
-  const checksFailed = !testsPassing || !approved;
   const deployBlocked = checksFailed || deploying;
   return (
     <button

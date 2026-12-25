@@ -99,6 +99,7 @@ function traceView(snapshot: Inspection, frames: Frame[], zh: boolean) {
   const content = el('section');
   const { site } = snapshot;
   if (frames.length > 1) content.className = 'linked';
+  if (frames.length > 3) content.classList.add('dense');
   for (const frame of frames) {
     const { guard, result } = frame;
     const tree = evaluation(frame, zh);
@@ -110,17 +111,22 @@ function traceView(snapshot: Inspection, frames: Frame[], zh: boolean) {
       }
       continue;
     }
+    const file = guard.file ?? site.file;
+    const name = guard.component ? `${guard.component}.${guard.name}` : guard.name;
     const group = el('div', 'definition');
     const label = el('div', 'binding');
-    const link = el('button', 'location', `L${guard.line}:${guard.column}`);
-    link.title = `${site.file}:${guard.line}:${guard.column}`;
+    const prefix = guard.component || file !== site.file ? `${file.split('/').at(-1)}:` : 'L';
+    const link = el('button', 'location', `${prefix}${guard.line}:${guard.column}`);
+    link.title = `${file}:${guard.line}:${guard.column}`;
     link.setAttribute(
       'aria-label',
-      (zh ? '复制定义位置 ' : 'Copy definition location for ') + guard.name,
+      (zh ? '复制定义位置 ' : 'Copy definition location for ') + name,
     );
     copyAction(link, link.title, zh);
-    label.append(el('span', 'name', guard.name), link, el('span', 'outcome', String(result)));
-    group.append(label, el('div', 'formula', guard.expression), tree);
+    label.append(el('span', 'name', name), link, el('span', 'outcome', String(result)));
+    group.append(label);
+    if (guard.mode !== 'single') group.append(el('div', 'formula', guard.expression));
+    group.append(tree);
     content.append(group);
   }
   return content;

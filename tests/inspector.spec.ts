@@ -16,10 +16,12 @@ test('the inspector follows committed state, selection consumes the click, and c
   await expect(panel).toContainText('Blocked by !approved');
   await expect(panel.getByText('skipped', { exact: true })).toHaveCount(1);
   await expect(panel.getByText('disabled={deployBlocked}', { exact: true })).toBeVisible();
-  const location = panel.getByRole('button', { name: 'Copy definition location for checksFailed' });
+  const location = panel.getByRole('button', {
+    name: 'Copy definition location for Deploy.checksFailed',
+  });
   await location.click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toMatch(/^src\/Deploy.tsx:\d+:\d+$/);
+  expect(copied).toMatch(/^src\/main.tsx:\d+:\d+$/);
   await passing.click();
   await expect(panel).toContainText('Blocked by !testsPassing');
   await expect(panel.getByText('skipped', { exact: true })).toHaveCount(2);
@@ -27,7 +29,7 @@ test('the inspector follows committed state, selection consumes the click, and c
   const text = await page.evaluate(() => navigator.clipboard.readText());
   expect(text).toContain('!approved: skipped');
   expect(text).toContain('const deployBlocked = checksFailed || deploying');
-  expect(text).toContain(`${copied} · const checksFailed = !testsPassing || !approved`);
+  expect(text).toContain(`${copied} · <Deploy checksFailed={!testsPassing || !approved} />`);
   expect(text).toContain('!testsPassing: true ← decisive');
   expect(text).toMatch(/src\/Deploy.tsx:\d+:\d+/);
   await passing.click();
@@ -52,6 +54,30 @@ test('the inspector follows committed state, selection consumes the click, and c
   await page.mouse.click(disabled.x + 10, disabled.y + 10);
   await expect(panel).toContainText('Blocked by !approved');
   expect(errors).toEqual([]);
+});
+
+test('same disabled result follows a different parent prop without moving the controls', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const panel = page.getByRole('complementary');
+  const approval = page.getByRole('switch', { name: 'Approval granted' });
+  const busy = page.getByRole('switch', { name: 'Deploy in progress' });
+  const source = panel.getByText('Deploy.deploying', { exact: true });
+  await expect(panel).toContainText('Blocked by !approved');
+  await page.evaluate(() => document.fonts.ready);
+  const top = (await approval.boundingBox())?.y;
+  await busy.click();
+  await expect(source).toHaveCount(0);
+  await approval.click();
+  await expect(panel).toContainText('Blocked by state.deploying');
+  await expect(source).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deploy to production' })).toBeDisabled();
+  expect((await approval.boundingBox())?.y).toBe(top);
+  await approval.click();
+  await expect(panel).toContainText('Blocked by !approved');
+  await expect(source).toHaveCount(0);
 });
 
 test('localized panel stacks at phone width', async ({ page }) => {

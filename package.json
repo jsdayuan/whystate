@@ -1,6 +1,6 @@
 {
   "name": "whystate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "See exactly which React condition disabled a control. A dev-only Vite inspector for humans and coding agents.",
   "type": "module",
   "license": "MIT",

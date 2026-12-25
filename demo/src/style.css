@@ -222,6 +222,12 @@ code {
   width: clamp(385px, 41.5%, 740px);
   background: #18191d;
 }
+@media (min-width: 851px) {
+  [data-whystate-dock] {
+    max-height: calc(100dvh - var(--head));
+    overflow: auto;
+  }
+}
 [data-whystate-dock]:empty {
   display: none;
 }

@@ -16,6 +16,7 @@ const settings = [
 function Playground() {
   const [zh, setZh] = useState(false);
   const [state, setState] = useState(defaults);
+  const { testsPassing, approved } = state;
   const [version, reset] = useState(0);
   useEffect(() => {
     document.documentElement.lang = zh ? 'zh-CN' : 'en';
@@ -73,7 +74,12 @@ function Playground() {
                   <span />
                 </button>
               ))}
-              <Deploy key={version} zh={zh} {...state} />
+              <Deploy
+                key={version}
+                zh={zh}
+                checksFailed={!testsPassing || !approved}
+                deploying={state.deploying}
+              />
             </div>
             <button
               className="reset"

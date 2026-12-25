@@ -2,6 +2,7 @@ import { parse } from '@babel/parser';
 import traverse, { type Scope } from '@babel/traverse';
 import * as t from '@babel/types';
 import MagicString from 'magic-string';
+import { componentProps, exposeArrowProps, inputFor, wrapComponent } from './component.js';
 import type { Definition, Guard, Position, Site } from './trace.js';
 
 export const runtimeId = 'virtual:whystate/runtime';
@@ -95,7 +96,15 @@ function reference(term: t.Expression) {
     node = unwrap(node.argument);
     inverted = !inverted;
   }
-  return t.isIdentifier(node) ? { name: node.name, inverted } : undefined;
+  if (t.isIdentifier(node)) return { name: node.name, inverted };
+  if (
+    t.isMemberExpression(node) &&
+    !node.computed &&
+    t.isIdentifier(node.object) &&
+    t.isIdentifier(node.property)
+  )
+    return { name: node.object.name, member: node.property.name, inverted };
+  return undefined;
 }
 
 function localInitializer(scope: Scope, name: string, before: number) {
@@ -148,6 +157,8 @@ function planSite(
   scope: Scope,
   capture: (init: t.Expression, start: number, terms: t.Expression[]) => string,
 ) {
+  let props: string | undefined;
+  let arrow: t.ArrowFunctionExpression | undefined;
   const definitions: Definition[] = [];
   const captures: string[] = [];
   const indices = new Map<t.Expression, number>();
@@ -162,9 +173,18 @@ function planSite(
   ): { guard: Guard; terms: t.Expression[] } {
     const { terms, mode } = operands(node);
     const references: Guard['references'] = [];
+    const inputs: NonNullable<Guard['inputs']> = [];
     terms.forEach((term, i) => {
       const ref = reference(term);
       if (!ref || term.start == null) return;
+      const input = inputFor(owner, scope, ref.name, ref.member);
+      if (input) {
+        props = input.props;
+        arrow = input.arrow;
+        inputs.push({ term: i, name: input.name, inverted: ref.inverted });
+        return;
+      }
+      if (ref.member) return;
       const local = localInitializer(owner, ref.name, term.start);
       if (!local) return;
       let index = indices.get(local.init);
@@ -186,14 +206,16 @@ function planSite(
         terms: terms.map(source),
         mode,
         references,
+        ...(inputs.length ? { inputs } : {}),
       },
     };
   }
-  return { ...describe(expr, position, scope), definitions, captures };
+  const plan = describe(expr, position, scope);
+  return { ...plan, definitions, captures, props, arrow };
 }
 
 export function instrument(code: string, file: string) {
-  if (!code.includes('disabled')) return;
+  if (!code.includes('disabled') && !/<[A-Z]/.test(code)) return;
   const ast = parse(code, {
     sourceType: 'module',
     plugins: file.endsWith('.tsx') ? ['jsx', 'typescript'] : ['jsx'],
@@ -219,37 +241,71 @@ export function instrument(code: string, file: string) {
     return probe;
   }
 
+  const arrows = new Set<t.ArrowFunctionExpression>();
+  let usesPass = false;
+  function instrumentProp(prop: t.JSXAttribute, tag: string, scope: Scope, componentProp?: string) {
+    if (
+      !prop.loc ||
+      prop.start == null ||
+      prop.end == null ||
+      !t.isJSXExpressionContainer(prop.value)
+    )
+      return false;
+    const expr = prop.value.expression;
+    if (!t.isExpression(expr) || !isSafe(expr) || expr.start == null || expr.end == null)
+      return false;
+    const { guard, terms, definitions, captures, props, arrow } = planSite(
+      code,
+      expr,
+      prop.loc.start,
+      scope,
+      capture,
+    );
+    const name = prefix + sites.length;
+    sites.push({
+      ...guard,
+      definitions,
+      file,
+      tag,
+      ...(componentProp ? { prop: componentProp } : {}),
+    });
+    if (arrow) arrows.add(arrow);
+    const input = arrow ? `${prefix}Props` : props;
+    const args =
+      captures.length || input ? `,[${captures.join(',')}]${input ? `,${input}` : ''}` : '';
+    const start = componentProp
+      ? `${componentProp}={${prefix}Send(${JSON.stringify(componentProp)},`
+      : '{...';
+    output.overwrite(prop.start, expr.start, `${start}${name}((${observe})=>(`);
+    output.overwrite(expr.end, prop.end, `)${args})${componentProp ? ')' : ''}}`);
+    wrapTerms(output, terms, observe);
+    return true;
+  }
+
   traverse.default(ast, {
-    JSXOpeningElement({ node, scope }) {
-      if (!t.isJSXIdentifier(node.name) || !controls.has(node.name.name)) return;
-      const prop = disabledProp(node);
-      if (
-        !prop?.loc ||
-        prop.start == null ||
-        prop.end == null ||
-        !t.isJSXExpressionContainer(prop.value)
-      )
+    JSXElement(path) {
+      const node = path.node.openingElement;
+      if (t.isJSXIdentifier(node.name) && controls.has(node.name.name)) {
+        const prop = disabledProp(node);
+        if (prop) instrumentProp(prop, node.name.name, path.scope);
         return;
-      const expr = prop.value.expression;
-      if (!t.isExpression(expr) || !isSafe(expr) || expr.start == null || expr.end == null) return;
-      const { guard, terms, definitions, captures } = planSite(
-        code,
-        expr,
-        prop.loc.start,
-        scope,
-        capture,
-      );
-      const name = prefix + sites.length;
-      sites.push({ ...guard, definitions, file, tag: node.name.name });
-      // JS retains the original evaluation order, short circuits and receiver binding.
-      const args = captures.length ? `,${captures.join(',')}` : '';
-      output.overwrite(prop.start, expr.start, `{...${name}((${observe})=>(`);
-      output.overwrite(expr.end, prop.end, `)${args})}`);
-      wrapTerms(output, terms, observe);
+      }
+      const target = componentProps(path);
+      if (!target) return;
+      let linked = false;
+      for (const [name, prop] of target.candidates) {
+        if (instrumentProp(prop, target.tag, path.scope, name)) linked = true;
+      }
+      if (linked) {
+        wrapComponent(path, output, prefix);
+        usesPass = true;
+      }
     },
   });
+  for (const arrow of arrows) exposeArrowProps(arrow, code, output, `${prefix}Props`);
   if (!sites.length) return;
   const helpers = [`bind as ${prefix}Bind`];
+  if (usesPass) helpers.push(`pass as ${prefix}Pass`);
   if (probes.size) helpers.push(`capture as ${prefix}Capture`);
   const declarations = [
     `import {${helpers.join(',')}} from '${runtimeId}';`,
