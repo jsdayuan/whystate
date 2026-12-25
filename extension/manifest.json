@@ -1,9 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "WhyState",
-  "version": "0.3.0",
-  "description": "Start the WhyState picker in a React app running the WhyState Vite plugin.",
+  "name": "WhyState – React Button Inspector",
+  "version": "1.0.0",
+  "description": "Pick a disabled control to see native browser restrictions. Add the Vite plugin for React props, Hooks and a trace to share with AI.",
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "permissions": ["activeTab", "scripting"],
-  "action": { "default_title": "Pick a WhyState control" },
+  "action": {
+    "default_title": "WhyState: inspect a control",
+    "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png" }
+  },
   "background": { "service_worker": "worker.js" }
 }

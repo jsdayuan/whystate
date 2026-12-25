@@ -1,6 +1,25 @@
 {
-  "name": "whystate",
-  "version": "0.3.0",
+  "name": "vite-plugin-whystate",
+  "author": "jsdayuan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsdayuan/whystate.git"
+  },
+  "homepage": "https://jsdayuan.github.io/whystate/",
+  "bugs": {
+    "url": "https://github.com/jsdayuan/whystate/issues"
+  },
+  "keywords": [
+    "vite-plugin",
+    "react",
+    "debugging",
+    "devtools",
+    "ai-coding",
+    "react-hooks",
+    "jsx",
+    "developer-tools"
+  ],
+  "version": "1.0.0",
   "description": "See exactly which React condition disabled a control. A dev-only Vite inspector for humans and coding agents.",
   "type": "module",
   "license": "MIT",
@@ -16,16 +35,18 @@
   },
   "files": [
     "dist",
-    "extension"
+    "README.zh-CN.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "site": "pnpm build && vite build demo --mode playground",
+    "bundle:chrome": "node scripts/extension.mjs",
     "dev": "pnpm build && vite demo --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "lint": "biome check --error-on-warnings .",
     "test": "node --import tsx --test tests/*.test.ts",
     "e2e": "playwright test",
-    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm e2e",
+    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm e2e && pnpm site",
     "prepack": "pnpm build"
   },
   "peerDependencies": {

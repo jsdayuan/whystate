@@ -8,3 +8,5 @@ test-results/
 coverage/
 .env*
 *.local
+
+artifacts/

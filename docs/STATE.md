@@ -1,7 +1,5 @@
-# WhyState preview
+# WhyState for React
 
-Local 0.3.0 preview for React + Vite. The inspector and clipboard follow local constants and explicit boolean props across function components using the actual props object. Local work also traces direct React state, memoized guards and named custom Hook returns. Cached evidence is labeled. Setter requests never prove a commit. The [runtime contract](../README.md#runtime-contract) defines supported expressions, exclusions and privacy boundaries.
+The 1.0.0 release line targets client-rendered React + Vite. [Runtime contract](../README.md#runtime-contract) defines tracing, exclusions and privacy. The [optional local MCP integration](../integrations/mcp/README.md) reads a manually exported snapshot. The Chrome extension also inspects native restrictions without the compiler.
 
-The compiler uses TypeScript, Babel AST and MagicString. The playground and optional Chrome toolbar share one inspector. An optional stdio [MCP server](../integrations/mcp/README.md) reads a single manually exported file. No hosted service. The preview stops at the lexical and expression boundaries in the runtime contract.
-
-The implementation has been exercised locally on macOS with React 19, Vite 8 and Chromium. Automated coverage lives in [tests](../tests). No public repository, package release, extension listing or owner acceptance is recorded for this preview.
+Use [release tags](https://github.com/jsdayuan/whystate/releases), [npm](https://www.npmjs.com/package/vite-plugin-whystate) and [Pages](https://jsdayuan.github.io/whystate/) to verify published versions independently. The unpacked extension is distributed with releases. Chrome Web Store review is separate from uploading a package. No hosted trace service. Local coverage includes React 19, Vite 8 and Chromium. GitHub Actions runs the checked-in suite on Linux.

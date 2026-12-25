@@ -36,13 +36,18 @@ function Playground() {
   return (
     <>
       <header>
-        <div className="identity">
+        <a
+          className="identity"
+          href="https://github.com/jsdayuan/whystate"
+          target="_blank"
+          rel="noreferrer"
+        >
           <span className="brand">
             <Icon name="branch" />
           </span>
           WhyState
-          <span className="label">{zh ? '演练场' : 'Playground'}</span>
-        </div>
+          <span className="label">GitHub ↗</span>
+        </a>
         <nav>
           <button
             type="button"

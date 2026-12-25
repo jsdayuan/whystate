@@ -1,57 +1,55 @@
-# WhyState
+# WhyState for React
 
-**Why is that button disabled?** Pick a control in your running React app. Follow a disabled prop through local variables and boolean props to the condition that stopped evaluation. See which branches JavaScript skipped. Copy the trace into your coding assistant when you want help.
+**Click a disabled button. See the condition that stopped it.** Trace a live decision through React props, local variables, state and Hooks. Give your coding agent the exact file, line and branch evidence.
 
-![WhyState inspecting a deployment button whose approval check failed](docs/playground.png)
+[Try the playground](https://jsdayuan.github.io/whystate/) · [中文](README.zh-CN.md) · [Chrome extension](https://github.com/jsdayuan/whystate/releases/latest) · [MCP setup](https://github.com/jsdayuan/whystate/tree/main/integrations/mcp)
 
-## Try the playground
+[![A disabled button changes its reason as the tests, approval and deployment switches change](https://raw.githubusercontent.com/jsdayuan/whystate/main/docs/playground.gif)](https://jsdayuan.github.io/whystate/)
 
-Use Node.js 22.13+ and pnpm 10.33.0. This is a local preview.
+## Install
 
-```sh
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Open the local URL Vite prints. The playground starts with a real button selected. Its click handler only increments a local counter. The inspector follows a prop from [Deploy.tsx](demo/src/Deploy.tsx) back to [main.tsx](demo/src/main.tsx).
-
-```tsx
-// In the parent
-<Deploy checksFailed={!testsPassing || !approved} deploying={state.deploying} zh={zh} />
-
-// In Deploy
-const deployBlocked = checksFailed || deploying;
-return <button disabled={deployBlocked}>Deploy to production</button>;
-```
-
-1. Start with tests passing and approval missing. The trace points to `!approved` in the parent. Click a source location to copy its file, line and column.
-2. Turn on **Deploy in progress**. The button still skips `deploying` because `checksFailed` is true.
-3. Turn on **Approval granted**. The button stays disabled but the cause changes to `state.deploying`. **Copy for AI** includes the parent expression and the child's local definition.
-4. Turn off **Deploy in progress** to enable the button. Use **Alt+W** (Option+W on macOS) to select it again. **Esc** closes the inspector.
-
-The panel follows the document language. The playground has an English / 中文 switch.
-
-## Use the package in another Vite app
-
-Run `pnpm pack` in this repository. In your React app, install the resulting file as a dev dependency.
+Use Node.js 22.13+ in a client-rendered React + Vite project.
 
 ```sh
-pnpm add -D /path/to/whystate-0.3.0.tgz
+npm install -D vite-plugin-whystate
 ```
 
-Add WhyState before the React plugin in `vite.config.ts` and restart the dev server.
+Add the plugin before React in `vite.config.ts` and restart the dev server.
 
 ```ts
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { whyState } from 'whystate';
+import { whyState } from 'vite-plugin-whystate';
 
 export default defineConfig({
   plugins: [whyState(), react()],
 });
 ```
 
-The shortcut works without a browser extension. For a toolbar button, open `chrome://extensions`, enable developer mode and load the [extension](extension) directory unpacked. The optional Manifest V3 extension requests `activeTab` and `scripting` to activate the picker on demand. The target app must run the Vite plugin.
+Press **Alt+W** (Option+W on macOS), then pick a control. The selection click won't submit your form. Press **Esc** to exit. Click a file location to copy it. No account, API key or browser extension is required.
+
+## Try a real branch change
+
+In the [playground](https://jsdayuan.github.io/whystate/), the app passes a boolean to a child.
+
+```tsx
+// Parent
+<Deploy checksFailed={!testsPassing || !approved} deploying={deploying} zh={zh} />
+
+// Deploy.tsx
+const deployBlocked = checksFailed || deploying;
+return <button disabled={deployBlocked}>Deploy to production</button>;
+```
+
+1. The button starts disabled because `!approved` is true. The child skips `deploying`.
+2. Turn on **Deploy in progress**, then **Approval granted**. The button stays disabled. Its reason changes to `deploying`.
+3. Click **Hooks**. Toggle **Archived** to see a cached decision. Change **Write access** to recompute it.
+
+The demo changes local counters only. It does not deploy or approve anything.
+
+## Chrome toolbar
+
+Download the [extension ZIP](https://github.com/jsdayuan/whystate/releases/latest), unzip it and load that directory from `chrome://extensions` in developer mode. Click the toolbar icon and pick a control on a normal web page. You can inspect native restrictions such as disabled fieldsets and inert ancestors. For React source traces the page must also use the Vite plugin. [Privacy policy](https://jsdayuan.github.io/whystate/privacy.html)
 
 ## Runtime contract
 
@@ -67,15 +65,20 @@ The shortcut works without a browser extension. For a toolbar button, open `chro
 
 ## AI handoff
 
-Use **Copy for AI** to review and paste a trace, or **Export** to save a text snapshot for the optional [read-only MCP server](integrations/mcp/README.md). Review source literals before sharing.
+Use **Copy for AI** to review and paste a trace, or **Export** to save a text snapshot for the optional [read-only MCP server](https://github.com/jsdayuan/whystate/tree/main/integrations/mcp). Review source literals before sharing.
 
 ## Development
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 pnpm check
 ```
 
-The check builds the package, type-checks the demo and tests, runs Biome, compares original and instrumented behavior and launches Chromium against Vite. The production test compares generated JavaScript with and without the plugin. After changing the plugin, rebuild it before testing the playground.
+The check builds the package, type-checks the demo and tests, runs Biome, compares original and instrumented behavior and launches Chromium against Vite. The production test compares generated JavaScript with and without the plugin. Run `pnpm dev` for the interactive demo. Only the explicit `pnpm site` demo build opts its own synthetic fixtures into instrumentation. To test the optional MCP server, run `pnpm --dir integrations/mcp install --frozen-lockfile` followed by `pnpm --dir integrations/mcp test`.
 
 [Compiler](src/transform.ts) · [Component bindings](src/component.ts) · [Trace model](src/trace.ts) · [Evidence](src/evidence.ts) · [Inspector](src/inspector/runtime.ts) · [Tests](tests) · [MIT](LICENSE)
+
+If a trace helped, star [WhyState](https://github.com/jsdayuan/whystate) or [follow @jsdayuan](https://github.com/jsdayuan). Please use synthetic examples when [reporting an issue](https://github.com/jsdayuan/whystate/issues).
+
+MIT · [WhyState for React](https://github.com/jsdayuan/whystate) uses the package `vite-plugin-whystate`. The separate npm package `whystate` belongs to another project.
