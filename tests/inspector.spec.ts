@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test';
+
+test('the inspector follows committed state, selection consumes the click, and copy reflects the current guard', async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  const panel = page.getByRole('complementary');
+  const deploy = page.getByRole('button', { name: 'Deploy to production' });
+  const approval = page.getByRole('switch', { name: 'Approval granted' });
+  const passing = page.getByRole('switch', { name: 'Tests passing' });
+  await expect(deploy).toBeDisabled();
+  await expect(panel).toContainText('Blocked by !approved');
+  await expect(panel.getByText('skipped', { exact: true })).toHaveCount(1);
+  await passing.click();
+  await expect(panel).toContainText('Blocked by !testsPassing');
+  await expect(panel.getByText('skipped', { exact: true })).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Copy for AI' }).click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('!approved: skipped');
+  expect(text).toMatch(/src\/Deploy.tsx:\d+:\d+/);
+  await passing.click();
+  await approval.click();
+  await expect(deploy).toBeEnabled();
+  await expect(panel).toContainText('Guard cleared');
+  await page.keyboard.press('Alt+w');
+  const box = await deploy.boundingBox();
+  if (!box) throw new Error('Missing deploy button');
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await expect(panel).toContainText('Guard cleared');
+  await expect(deploy).toBeVisible();
+  await deploy.click();
+  await expect(page.getByText('Simulated deploy × 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset example' }).click();
+  await expect(panel).toContainText('Blocked by !approved');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: /Inspect/ }).click();
+  const disabled = await deploy.boundingBox();
+  if (!disabled) throw new Error('Missing disabled button');
+  await page.mouse.click(disabled.x + 10, disabled.y + 10);
+  await expect(panel).toContainText('Blocked by !approved');
+  expect(errors).toEqual([]);
+});
+
+test('localized panel stacks at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '中文' }).click();
+  await expect(page.getByRole('complementary')).toContainText('拦截条件 !approved');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.getByRole('switch', { name: '审批通过' }).click();
+  await expect(page.getByRole('button', { name: '部署到生产环境' })).toBeEnabled();
+  await expect(page.getByRole('complementary')).toContainText('禁用条件未触发');
+});
+
+test('a disabled fieldset wins over a falsy disabled prop', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('switch', { name: 'Approval granted' }).click();
+  const control = page.getByRole('button', { name: 'Deploy to production' });
+  await expect(control).toBeEnabled();
+  await control.evaluate((button) => {
+    const group = document.createElement('fieldset');
+    group.disabled = true;
+    button.before(group);
+    group.append(button);
+  });
+  await expect(control).toBeDisabled();
+  const panel = page.getByRole('complementary');
+  await expect(panel).toContainText('Disabled outside this guard');
+  await page.locator('fieldset').evaluate((group) => group.removeAttribute('disabled'));
+  await expect(panel).toContainText('Guard cleared');
+});

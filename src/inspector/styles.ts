@@ -1,0 +1,74 @@
+export const styles = `
+:host {
+  all:initial; --lime:#d1fb54; --amber:#ffb330; --muted:#b7b6bd;
+  --mono:"IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 500 15px/1.5 "Inter Variable",system-ui,sans-serif; color:#f9f9fa;
+}
+* {box-sizing:border-box}
+button {font:inherit;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;background:none;border:0;padding:0}
+button:focus-visible {outline:2px solid var(--lime);outline-offset:4px}
+svg {width:22px;height:22px;flex:none}
+aside {position:fixed;inset:0 0 0 auto;z-index:2147483646;overflow:auto;overscroll-behavior:contain;
+  width:min(438px,100vw);background:#18191d;padding:0 24px 26px;box-shadow:-8px 0 32px #15171b22}
+:host([data-left]:not([data-docked])) aside {inset:0 auto 0 0}
+:host([data-docked]) aside {position:relative;inset:auto;min-height:100%;width:100%;box-shadow:none;z-index:auto}
+header,.flex,.row {display:flex;align-items:center;justify-content:space-between;gap:12px}
+header {height:64px;border-bottom:1px solid #64646a;font-size:21px;font-weight:750;letter-spacing:-.6px}
+header span {display:flex;align-items:center;gap:11px}
+header span svg {color:var(--lime);width:26px;height:26px}
+header button {width:30px;height:30px;border-radius:5px}
+header button:hover {background:#393941}
+.flex {margin:20px 0 5px;font:500 18px/1.45 var(--mono)}
+.status {color:var(--accent);display:inline-flex;align-items:center;gap:10px}
+.status:before,.active .value:before {content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor}
+.source {display:block;max-width:100%;overflow-wrap:anywhere;text-align:left;color:#d4d4d8;font:500 15px/1.55 var(--mono);text-decoration:underline;text-underline-offset:3px}
+.source:hover {color:white}
+pre {margin:16px 0 22px;white-space:pre-wrap;overflow-wrap:anywhere;font:500 18px/1.6 var(--mono);border:1px solid #48494e;border-radius:9px;padding:10px;background:#1d1e22}
+.line {display:block;padding:0 8px;color:#7fdafa;border-radius:4px}
+.line em {font-style:normal;color:#ededf3}
+.line.active {background:#4b3c1b}
+h2 {font-size:21px;letter-spacing:-.5px;line-height:1.3;margin:0 0 10px;font-weight:750}
+.row {font:500 16px/1.45 var(--mono);padding:6px 0 6px 34px;position:relative;overflow-wrap:anywhere}
+.row:before {content:"";position:absolute;left:9px;top:0;height:100%;border-left:1.5px solid #aaa}
+.row:after {content:"";position:absolute;left:9px;top:50%;width:16px;border-top:1.5px solid #aaa}
+.row:last-child:before {height:50%}
+.value {color:var(--muted);display:flex;align-items:center;gap:9px;flex:none;min-width:76px}
+.active .value {color:var(--amber)}
+.summary {border-top:1px solid #707076;margin-top:21px;padding-top:20px}
+.message {border-left:3px solid var(--accent);padding-left:13px;overflow-wrap:anywhere}
+strong {font-size:19px;line-height:1.3;letter-spacing:-.4px;display:block}
+p {color:#c3c3cb;margin:3px 0 0;font-size:14px}
+.copy {background:var(--lime);color:#10110b;font-size:18px;font-weight:750;letter-spacing:-.5px;border-radius:8px;width:100%;height:50px;margin-top:24px}
+.copy:hover {background:#e1ff88}
+.copy svg {width:23px;height:23px}
+.outline {position:fixed;pointer-events:none;z-index:2147483645;border:2px solid #842eff;border-radius:8px;box-shadow:0 0 0 1px #ffffff90}
+.outline svg {position:absolute;color:#842eff;width:25px;height:25px;bottom:-10px;right:-10px;filter:drop-shadow(0 1px 2px #29125d30)}
+.hint {position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;
+  pointer-events:none;padding:10px 18px;background:#18191d;color:var(--lime);border-radius:8px;box-shadow:0 3px 20px #0002;text-align:center}
+textarea {width:100%;min-height:150px;margin-top:10px;background:#222;color:white;font:13px/1.5 var(--mono)}
+@media(min-width:1180px) and (min-height:780px) {
+ :host([data-docked]) aside {padding:0 min(2.15vw,34px) 28px}
+ :host([data-docked]) header {height:clamp(62px,5vw,76px);font-size:clamp(22px,1.86vw,29px)}
+ :host([data-docked]) .flex {font-size:clamp(20px,1.7vw,26px);margin-top:1em}
+ :host([data-docked]) .source {font-size:clamp(17px,1.5vw,23px)}
+ :host([data-docked]) pre {font-size:clamp(20px,1.8vw,28px);padding:.45em;margin:.83em 0 1em}
+ :host([data-docked]) h2 {font-size:clamp(22px,2vw,30px)}
+ :host([data-docked]) .row {font-size:clamp(17px,1.66vw,26px);padding:.3em 0 .3em 2.55em}
+ :host([data-docked]) .value {min-width:5.6em}
+ :host([data-docked]) .summary {margin-top:1.9vw;padding-top:1.9vw}
+ :host([data-docked]) .message {padding-left:20px;border-width:4px}
+ :host([data-docked]) .row:before {left:17px}
+ :host([data-docked]) .row:after {left:17px;width:31px}
+ :host([data-docked]) .copy svg,:host([data-docked]) header svg {width:1.25em;height:1.25em}
+ :host([data-docked]) .outline {border-width:3px}
+ :host([data-docked]) .outline svg {width:34px;height:34px;bottom:-16px;right:-16px}
+ :host([data-docked]) strong {font-size:clamp(21px,1.82vw,28px)}
+ :host([data-docked]) p {font-size:clamp(16px,1.37vw,21px)}
+ :host([data-docked]) .copy {font-size:clamp(22px,1.8vw,28px);height:2.66em;margin-top:1.28em}
+}
+@media(max-width:510px) {
+ aside {padding:0 18px 22px}
+ pre {font-size:15px}
+ .row {font-size:14px}
+}
+`;

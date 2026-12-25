@@ -1,0 +1,160 @@
+import { blocker, context, type Inspection } from '../trace.js';
+
+const shapes = {
+  target: 'M12 2v3m0 14v3M2 12h3m14 0h3 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  close: 'M5 5l14 14M5 19 19 5',
+  copy: 'M9 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h1M10 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z',
+  pointer: 'M3 2 21 13 13 14 9 22Z',
+};
+export function icon(name: keyof typeof shapes) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', name === 'pointer' ? 'currentColor' : 'none');
+  svg.setAttribute('stroke', name === 'pointer' ? 'white' : 'currentColor');
+  svg.setAttribute('stroke-width', name === 'pointer' ? '1.5' : '2');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', shapes[name]);
+  svg.append(path);
+  return svg;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, style = '', text = '') {
+  const item = document.createElement(tag);
+  item.className = style;
+  item.textContent = text;
+  return item;
+}
+
+function copyAction(button: HTMLButtonElement, text: string, zh: boolean) {
+  button.onclick = async () => {
+    try {
+      if (!navigator.clipboard) throw new DOMException('Clipboard unavailable', 'NotAllowedError');
+      await navigator.clipboard.writeText(text);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      if (!button.isConnected) return;
+      const fallback = el('textarea');
+      fallback.value = text;
+      fallback.readOnly = true;
+      fallback.setAttribute('aria-label', zh ? '手动复制' : 'Copy manually');
+      button.after(fallback);
+      fallback.select();
+      button.disabled = true;
+      button.textContent = zh ? '请手动复制' : 'Copy manually';
+      return;
+    }
+    if (!button.isConnected) return;
+    const original = Array.from(button.childNodes);
+    button.disabled = true;
+    button.textContent = zh ? '已复制' : 'Copied!';
+    setTimeout(() => {
+      button.replaceChildren(...original);
+      button.disabled = false;
+    }, 1300);
+  };
+}
+
+function evaluation(snapshot: Inspection, active: number | undefined, zh: boolean) {
+  const { site, states } = snapshot;
+
+  const tr = (en: string, cn: string) => (zh ? cn : en);
+  const code = el('pre');
+  const tree = el('div');
+  const join = site.mode === 'any' ? ' ||' : site.mode === 'all' ? ' &&' : '';
+  if (site.mode === 'mixed') code.textContent = site.expression;
+  site.terms.forEach((label, i) => {
+    if (site.mode !== 'mixed') {
+      const line = el('span', i === active ? 'line active' : 'line');
+      const bangs = /^!+/.exec(label)?.[0] ?? '';
+      line.append(
+        el('em', '', bangs),
+        label.slice(bangs.length),
+        el('em', '', i < site.terms.length - 1 ? join : ''),
+      );
+      code.append(line);
+    }
+    const state = states[i];
+    const row = el('div', i === active ? 'row active' : 'row');
+    row.append(
+      el('span', '', label),
+      el('span', 'value', state === 'skipped' ? tr('skipped', '未执行') : state),
+    );
+    tree.append(row);
+  });
+  return [code, el('h2', '', tr('Evaluation', '求值过程')), tree];
+}
+
+function diagnosis(snapshot: Inspection, active: number | undefined, zh: boolean) {
+  const { site, states, disabled, nativeDisabled } = snapshot;
+  const tr = (en: string, cn: string) => (zh ? cn : en);
+  if (nativeDisabled !== disabled) {
+    return nativeDisabled
+      ? ([
+          tr('Disabled outside this guard', '禁用来自当前条件之外'),
+          tr(
+            'The prop is falsy. Check an ancestor fieldset or a DOM override.',
+            '当前表达式为假，请检查上级 fieldset 或 DOM 覆盖。',
+          ),
+        ] as const)
+      : ([
+          tr('DOM and guard disagree', 'DOM 与表达式不一致'),
+          tr(
+            'The prop is truthy, but the browser reports an enabled control.',
+            '当前表达式为真，但浏览器报告控件可用。',
+          ),
+        ] as const);
+  }
+  const reason =
+    active !== undefined
+      ? tr('Blocked by ', '拦截条件 ') + site.terms[active]
+      : disabled
+        ? tr('Expression is truthy', '表达式为真')
+        : tr('Guard cleared', '禁用条件未触发');
+  const detail =
+    active !== undefined && active < states.length - 1
+      ? tr('The first truthy condition stopped evaluation.', '首个真值触发了短路，后续条件未执行。')
+      : tr(
+          'Values show truthiness. Skipped operands did not run.',
+          '显示实际求值的真假，跳过的条件没有执行。',
+        );
+  return [reason, detail] as const;
+}
+
+export function panel(snapshot: Inspection, zh: boolean, close: () => void) {
+  const { site, nativeDisabled } = snapshot;
+  const tr = (en: string, cn: string) => (zh ? cn : en);
+  const active = nativeDisabled ? blocker(snapshot) : undefined;
+  const aside = el('aside');
+  aside.setAttribute('aria-label', tr('WhyState inspector', 'WhyState 检查器'));
+  aside.style.setProperty('--accent', nativeDisabled ? 'var(--amber)' : 'var(--lime)');
+  const header = el('header');
+  const title = el('span', '', tr('Inspector', '检查器'));
+  title.prepend(icon('target'));
+  const exit = el('button');
+  exit.setAttribute('aria-label', tr('Close inspector', '关闭检查器'));
+  exit.append(icon('close'));
+  exit.onclick = close;
+  header.append(title, exit);
+  const info = el('div', 'flex');
+  info.append(
+    el('code', '', `<${site.tag}>`),
+    el('span', 'status', nativeDisabled ? tr('Disabled', '已禁用') : tr('Enabled', '可用')),
+  );
+  const source = el('button', 'source', `${site.file}:${site.line}:${site.column}`);
+  source.title = tr('Copy source location', '复制源码位置');
+  copyAction(source, source.textContent ?? '', zh);
+  const summary = el('div', 'summary');
+  const message = el('div', 'message');
+  const [reason, detail] = diagnosis(snapshot, active, zh);
+  message.append(el('strong', '', reason), el('p', '', detail));
+  summary.append(message);
+  const copy = el('button', 'copy', tr('Copy for AI', '复制给 AI'));
+  copy.prepend(icon('copy'));
+  copyAction(copy, context(snapshot), zh);
+  aside.append(header, info, source, ...evaluation(snapshot, active, zh), summary, copy);
+  return aside;
+}
