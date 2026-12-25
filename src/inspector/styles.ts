@@ -66,6 +66,25 @@ textarea {width:100%;min-height:150px;margin-top:10px;background:#222;color:whit
  :host([data-docked]) p {font-size:clamp(16px,1.37vw,21px)}
  :host([data-docked]) .copy {font-size:clamp(22px,1.8vw,28px);height:2.66em;margin-top:1.28em}
 }
+aside .linked {--size:clamp(14px,min(1.26vw,1.95vh),19px)}
+aside .linked .root-expression{font:500 var(--size)/1.4 var(--mono);color:#88ddff;margin:14px 0 18px;padding:10px 14px}
+.definition{padding:10px 0 4px}
+.definition+.definition{margin-top:10px;border-top:1px solid #37383e;padding-top:15px}
+.binding{display:flex;align-items:center;gap:12px;font:500 var(--size)/1.4 var(--mono)}
+.name{overflow-wrap:anywhere;color:#8edcff}
+.location{font-size:.78em;text-decoration:underline;text-underline-offset:3px;color:var(--muted)}
+.location:hover{color:var(--lime)}
+.outcome{margin-left:auto}
+.formula{margin:5px 0 6px;color:#adb2bb;overflow-wrap:anywhere;font:500 .88em/1.5 var(--mono)}
+.linked .definition {font-size:var(--size)}
+:host aside .linked .row,:host([data-docked]) aside .linked .row{font-size:var(--size);padding-top:4px;padding-bottom:4px}
+:host aside .linked .value,:host([data-docked]) aside .linked .value{min-width:0}
+:host([data-docked]) .linked .row:before,:host([data-docked]) .linked .row:after{left:.65em}
+:host([data-docked]) .linked .row:after{width:1.1em}
+.linked .row.active{background:#ffb3300d;border-radius:5px}
+.linked .row.active .value{padding-right:6px}
+:host([data-docked]) .linked+.summary{margin-top:16px;padding-top:18px}
+:host([data-docked]) .linked~.copy{margin-top:20px;height:2.5em;font-size:clamp(18px,1.55vw,24px)}
 @media(max-width:510px) {
  aside {padding:0 18px 22px}
  pre {font-size:15px}

@@ -10,11 +10,13 @@ interface Props {
 
 export function Deploy({ zh, testsPassing, approved, deploying }: Props) {
   const [count, setCount] = useState(0);
+  const checksFailed = !testsPassing || !approved;
+  const deployBlocked = checksFailed || deploying;
   return (
     <button
       type="button"
       className="deploy"
-      disabled={!testsPassing || !approved || deploying}
+      disabled={deployBlocked}
       onClick={() => setCount((n) => n + 1)}
     >
       <Icon name="rocket" />

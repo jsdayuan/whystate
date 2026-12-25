@@ -1,13 +1,31 @@
 export const attribute = 'data-whystate';
 
-export interface Site {
-  file: string;
+export interface Position {
   line: number;
   column: number;
-  tag: string;
+}
+
+export interface Reference {
+  term: number;
+  definition: number;
+  inverted: boolean;
+}
+
+export interface Guard extends Position {
   expression: string;
   terms: string[];
   mode: 'single' | 'any' | 'all' | 'mixed';
+  references: Reference[];
+}
+
+export interface Definition extends Guard {
+  name: string;
+}
+
+export interface Site extends Guard {
+  file: string;
+  tag: string;
+  definitions: Definition[];
 }
 
 export type Status = 'true' | 'false' | 'skipped';
@@ -15,9 +33,26 @@ export interface Snapshot {
   site: Site;
   disabled: boolean;
   states: Status[];
+  definitions: Status[][];
 }
-type Probe = <T>(index: number, value: T) => T;
-type Evaluate = <T>(expression: (observe: Probe) => T) => { disabled: T; [attribute]: string };
+export interface Inspection extends Snapshot {
+  nativeDisabled: boolean;
+}
+
+// Each initializer owns a probe in its original lexical block. Never retain values.
+export function capture(width: number) {
+  const flags = Array<string>(width).fill('-');
+  function read<T>(index: number, value: T): T {
+    flags[index] = value ? '1' : '0';
+    return value;
+  }
+  return { read, flags };
+}
+type Capture = ReturnType<typeof capture>;
+type Evaluate = <T>(
+  expression: (observe: Capture['read']) => T,
+  ...definitions: Capture[]
+) => { disabled: T; [attribute]: string };
 
 // Per-render values live on the committed element, never in a "latest render" map.
 export function createRegistry() {
@@ -27,51 +62,33 @@ export function createRegistry() {
     const id = ++next;
     sites.set(id, site);
     dispose?.(() => sites.delete(id));
-    return (expression) => {
-      const states = Array<string>(site.terms.length).fill('-');
-      const disabled = expression((index, value) => {
-        states[index] = value ? '1' : '0';
-        return value;
-      });
-      return { disabled, [attribute]: `${id}:${disabled ? '1' : '0'}${states.join('')}` };
+    return (expression, ...definitions) => {
+      const root = capture(site.terms.length);
+      const disabled = expression(root.read);
+      let token = `${id}:${disabled ? '1' : '0'}${root.flags.join('')}`;
+      for (const entry of definitions) token += entry.flags.join('');
+      return { disabled, [attribute]: token };
     };
   }
+
   function decode(token: string | null): Snapshot | undefined {
     if (!token || !/^\d+:[01][01-]+$/.test(token)) return;
     const [id, flags] = token.split(':');
     const site = sites.get(Number(id));
-    if (!site || !flags || flags.length !== site.terms.length + 1) return;
-    const states = Array.from(
-      flags.slice(1),
-      (flag): Status => (flag === '-' ? 'skipped' : flag === '1' ? 'true' : 'false'),
-    );
-    return { site, disabled: flags[0] === '1', states };
+    if (!site || !flags) return;
+    let offset = 1;
+    const unpack = (guard: Guard) => {
+      const start = offset;
+      offset += guard.terms.length;
+      return Array.from(
+        flags.slice(start, offset),
+        (flag): Status => (flag === '-' ? 'skipped' : flag === '1' ? 'true' : 'false'),
+      );
+    };
+    const states = unpack(site);
+    const definitions = site.definitions.map(unpack);
+    if (offset !== flags.length) return;
+    return { site, disabled: flags[0] === '1', states, definitions };
   }
   return { bind, decode };
-}
-
-export function blocker(snapshot: Snapshot): number | undefined {
-  if (!snapshot.disabled) return;
-  if (snapshot.site.mode === 'any' || snapshot.site.mode === 'single') {
-    const index = snapshot.states.indexOf('true');
-    if (index >= 0) return index;
-  }
-  return undefined;
-}
-
-export interface Inspection extends Snapshot {
-  nativeDisabled: boolean;
-}
-
-export function context(snapshot: Inspection) {
-  const { site, states, disabled } = snapshot;
-  return [
-    `WhyState · ${site.file}:${site.line}:${site.column}`,
-    `<${site.tag}> disabled={${site.expression}}`,
-    `Expression truthiness: ${disabled}`,
-    `Browser :disabled: ${snapshot.nativeDisabled}`,
-    'Runtime truthiness (skipped = not evaluated):',
-    ...site.terms.map((term, i) => `- ${term}: ${states[i]}`),
-    'Check the intended business rule before proposing a fix. Preserve valid guards.',
-  ].join('\n');
 }

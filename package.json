@@ -1,6 +1,6 @@
 {
   "name": "whystate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "See exactly which React condition disabled a control. A dev-only Vite inspector for humans and coding agents.",
   "type": "module",
   "license": "MIT",
@@ -33,12 +33,16 @@
   },
   "dependencies": {
     "@babel/parser": "^7.28.0",
+    "@babel/traverse": "^7.29.0",
     "@babel/types": "^7.28.0",
     "magic-string": "^0.30.21"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "@fontsource-variable/inter": "^5.2.0",
+    "@fontsource/ibm-plex-mono": "^5.2.0",
     "@playwright/test": "1.60.0",
+    "@types/babel__traverse": "^7.28.0",
     "@types/node": "^22.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
@@ -47,8 +51,6 @@
     "react-dom": "^19.2.0",
     "tsx": "^4.20.0",
     "typescript": "~5.9.3",
-    "vite": "^8.0.0",
-    "@fontsource-variable/inter": "^5.2.0",
-    "@fontsource/ibm-plex-mono": "^5.2.0"
+    "vite": "^8.0.0"
   }
 }

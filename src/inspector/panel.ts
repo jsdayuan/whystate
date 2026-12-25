@@ -1,4 +1,5 @@
-import { blocker, context, type Inspection } from '../trace.js';
+import { context, evidence, type Frame } from '../evidence.js';
+import type { Inspection } from '../trace.js';
 
 const shapes = {
   target: 'M12 2v3m0 14v3M2 12h3m14 0h3 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
@@ -58,12 +59,9 @@ function copyAction(button: HTMLButtonElement, text: string, zh: boolean) {
   };
 }
 
-function evaluation(snapshot: Inspection, active: number | undefined, zh: boolean) {
-  const { site, states } = snapshot;
-
-  const tr = (en: string, cn: string) => (zh ? cn : en);
+function sourceCode(frame: Frame) {
+  const { guard: site, decisive: active } = frame;
   const code = el('pre');
-  const tree = el('div');
   const join = site.mode === 'any' ? ' ||' : site.mode === 'all' ? ' &&' : '';
   if (site.mode === 'mixed') code.textContent = site.expression;
   site.terms.forEach((label, i) => {
@@ -77,19 +75,59 @@ function evaluation(snapshot: Inspection, active: number | undefined, zh: boolea
       );
       code.append(line);
     }
+  });
+  return code;
+}
+
+function evaluation(frame: Frame, zh: boolean) {
+  const { guard, states, decisive: active } = frame;
+  const tree = el('div');
+  guard.terms.forEach((label, i) => {
     const state = states[i];
     const row = el('div', i === active ? 'row active' : 'row');
     row.append(
       el('span', '', label),
-      el('span', 'value', state === 'skipped' ? tr('skipped', '未执行') : state),
+      el('span', 'value', state === 'skipped' ? (zh ? '未执行' : 'skipped') : state),
     );
     tree.append(row);
   });
-  return [code, el('h2', '', tr('Evaluation', '求值过程')), tree];
+  return tree;
 }
 
-function diagnosis(snapshot: Inspection, active: number | undefined, zh: boolean) {
-  const { site, states, disabled, nativeDisabled } = snapshot;
+function traceView(snapshot: Inspection, frames: Frame[], zh: boolean) {
+  const heading = el('h2', '', zh ? '求值过程' : 'Evaluation');
+  const content = el('section');
+  const { site } = snapshot;
+  if (frames.length > 1) content.className = 'linked';
+  for (const frame of frames) {
+    const { guard, result } = frame;
+    const tree = evaluation(frame, zh);
+    if (!('name' in guard)) {
+      if (frames.length === 1) content.append(sourceCode(frame), heading, tree);
+      else {
+        content.append(el('pre', 'root-expression', `disabled={${site.expression}}`), heading);
+        if (guard.mode !== 'single') content.append(tree);
+      }
+      continue;
+    }
+    const group = el('div', 'definition');
+    const label = el('div', 'binding');
+    const link = el('button', 'location', `L${guard.line}:${guard.column}`);
+    link.title = `${site.file}:${guard.line}:${guard.column}`;
+    link.setAttribute(
+      'aria-label',
+      (zh ? '复制定义位置 ' : 'Copy definition location for ') + guard.name,
+    );
+    copyAction(link, link.title, zh);
+    label.append(el('span', 'name', guard.name), link, el('span', 'outcome', String(result)));
+    group.append(label, el('div', 'formula', guard.expression), tree);
+    content.append(group);
+  }
+  return content;
+}
+
+function diagnosis(snapshot: Inspection, cause: Frame | undefined, zh: boolean) {
+  const { disabled, nativeDisabled } = snapshot;
   const tr = (en: string, cn: string) => (zh ? cn : en);
   if (nativeDisabled !== disabled) {
     return nativeDisabled
@@ -108,26 +146,38 @@ function diagnosis(snapshot: Inspection, active: number | undefined, zh: boolean
           ),
         ] as const);
   }
-  const reason =
-    active !== undefined
-      ? tr('Blocked by ', '拦截条件 ') + site.terms[active]
-      : disabled
-        ? tr('Expression is truthy', '表达式为真')
-        : tr('Guard cleared', '禁用条件未触发');
-  const detail =
-    active !== undefined && active < states.length - 1
-      ? tr('The first truthy condition stopped evaluation.', '首个真值触发了短路，后续条件未执行。')
-      : tr(
-          'Values show truthiness. Skipped operands did not run.',
-          '显示实际求值的真假，跳过的条件没有执行。',
-        );
+  if (cause && cause.decisive !== undefined) {
+    const term = cause.guard.terms[cause.decisive];
+    const result = cause.result ? '' : ' = false';
+    const reason = tr('Blocked by ', '拦截条件 ') + term + result;
+    if (cause.decisive < cause.states.length - 1) {
+      const detail = cause.result
+        ? tr(
+            'The first truthy condition stopped evaluation.',
+            '首个真值触发了短路，后续条件未执行。',
+          )
+        : tr(
+            'The first falsy condition stopped evaluation.',
+            '首个假值触发了短路，后续条件未执行。',
+          );
+      return [reason, detail] as const;
+    }
+    return [reason, tr('This condition determined the result.', '该条件决定了最终结果。')] as const;
+  }
+  const reason = disabled
+    ? tr('Expression is truthy', '表达式为真')
+    : tr('Guard cleared', '禁用条件未触发');
+  const detail = tr(
+    'Values show truthiness. Skipped operands did not run.',
+    '显示实际求值的真假，跳过的条件没有执行。',
+  );
   return [reason, detail] as const;
 }
 
 export function panel(snapshot: Inspection, zh: boolean, close: () => void) {
   const { site, nativeDisabled } = snapshot;
   const tr = (en: string, cn: string) => (zh ? cn : en);
-  const active = nativeDisabled ? blocker(snapshot) : undefined;
+  const { frames, cause } = evidence(snapshot);
   const aside = el('aside');
   aside.setAttribute('aria-label', tr('WhyState inspector', 'WhyState 检查器'));
   aside.style.setProperty('--accent', nativeDisabled ? 'var(--amber)' : 'var(--lime)');
@@ -149,12 +199,12 @@ export function panel(snapshot: Inspection, zh: boolean, close: () => void) {
   copyAction(source, source.textContent ?? '', zh);
   const summary = el('div', 'summary');
   const message = el('div', 'message');
-  const [reason, detail] = diagnosis(snapshot, active, zh);
+  const [reason, detail] = diagnosis(snapshot, cause, zh);
   message.append(el('strong', '', reason), el('p', '', detail));
   summary.append(message);
   const copy = el('button', 'copy', tr('Copy for AI', '复制给 AI'));
   copy.prepend(icon('copy'));
   copyAction(copy, context(snapshot), zh);
-  aside.append(header, info, source, ...evaluation(snapshot, active, zh), summary, copy);
+  aside.append(header, info, source, traceView(snapshot, frames, zh), summary, copy);
   return aside;
 }

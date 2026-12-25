@@ -3,6 +3,8 @@ import { icon, panel } from './panel.js';
 import { styles } from './styles.js';
 
 const registry = createRegistry();
+
+export { capture } from '../trace.js';
 export const bind = registry.bind;
 
 function install() {

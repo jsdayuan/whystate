@@ -1,7 +1,8 @@
 import { parse } from '@babel/parser';
+import traverse, { type Scope } from '@babel/traverse';
 import * as t from '@babel/types';
 import MagicString from 'magic-string';
-import type { Site } from './trace.js';
+import type { Definition, Guard, Position, Site } from './trace.js';
 
 export const runtimeId = 'virtual:whystate/runtime';
 const controls = new Set([
@@ -50,7 +51,8 @@ function disabledProp(tag: t.JSXOpeningElement) {
 function operands(expr: t.Expression) {
   const terms: t.Expression[] = [];
   const operators = new Set<string>();
-  function visit(node: t.Expression) {
+  function visit(term: t.Expression) {
+    const node = unwrap(term);
     if (t.isLogicalExpression(node)) {
       operators.add(node.operator);
       visit(node.left);
@@ -60,7 +62,7 @@ function operands(expr: t.Expression) {
       visit(node.test);
       visit(node.consequent);
       visit(node.alternate);
-    } else terms.push(node);
+    } else terms.push(term);
   }
   visit(expr);
   const mode: Site['mode'] = !operators.size
@@ -73,6 +75,121 @@ function operands(expr: t.Expression) {
           ? 'all'
           : 'mixed';
   return { terms, mode };
+}
+
+function unwrap(node: t.Expression): t.Expression {
+  while (
+    t.isTSAsExpression(node) ||
+    t.isTSNonNullExpression(node) ||
+    t.isTSSatisfiesExpression(node)
+  ) {
+    node = node.expression;
+  }
+  return node;
+}
+
+function reference(term: t.Expression) {
+  let node = unwrap(term);
+  let inverted = false;
+  while (t.isUnaryExpression(node, { operator: '!' })) {
+    node = unwrap(node.argument);
+    inverted = !inverted;
+  }
+  return t.isIdentifier(node) ? { name: node.name, inverted } : undefined;
+}
+
+function localInitializer(scope: Scope, name: string, before: number) {
+  const binding = scope.getBinding(name);
+  const owner = scope.getFunctionParent();
+  if (
+    !owner ||
+    !binding?.constant ||
+    binding.kind !== 'const' ||
+    binding.scope.getFunctionParent() !== owner
+  )
+    return;
+  const path = binding.path;
+  if (
+    !path.isVariableDeclarator() ||
+    !path.parentPath.isVariableDeclaration() ||
+    !path.parentPath.parentPath.isBlockStatement()
+  )
+    return;
+  const { id, init } = path.node;
+  const start = path.parentPath.node.start;
+  // Requiring an earlier local binding also keeps the dependency graph acyclic.
+  if (
+    !t.isIdentifier(id) ||
+    !id.loc ||
+    !init ||
+    init.end == null ||
+    init.end > before ||
+    start == null
+  )
+    return;
+  // Wrapping an anonymous function or class changes inferred names.
+  const value = unwrap(init);
+  if (t.isFunction(value) || t.isClassExpression(value) || !isSafe(init)) return;
+  return { init, start, position: id.loc.start, scope: path.scope };
+}
+
+function wrapTerms(output: MagicString, terms: t.Expression[], observe: string) {
+  terms.forEach((term, i) => {
+    if (term.start == null || term.end == null) throw Error('WhyState requires operand ranges');
+    output.appendRight(term.start, `${observe}(${i},(`);
+    output.appendLeft(term.end, '))');
+  });
+}
+
+function planSite(
+  code: string,
+  expr: t.Expression,
+  position: Position,
+  scope: Scope,
+  capture: (init: t.Expression, start: number, terms: t.Expression[]) => string,
+) {
+  const definitions: Definition[] = [];
+  const captures: string[] = [];
+  const indices = new Map<t.Expression, number>();
+  function source(term: t.Expression) {
+    if (term.start == null || term.end == null) throw Error('WhyState requires expression ranges');
+    return code.slice(term.start, term.end);
+  }
+  function describe(
+    node: t.Expression,
+    loc: Position,
+    owner: Scope,
+  ): { guard: Guard; terms: t.Expression[] } {
+    const { terms, mode } = operands(node);
+    const references: Guard['references'] = [];
+    terms.forEach((term, i) => {
+      const ref = reference(term);
+      if (!ref || term.start == null) return;
+      const local = localInitializer(owner, ref.name, term.start);
+      if (!local) return;
+      let index = indices.get(local.init);
+      if (index === undefined) {
+        const child = describe(local.init, local.position, local.scope);
+        index = definitions.length;
+        indices.set(local.init, index);
+        definitions.push({ ...child.guard, name: ref.name });
+        captures.push(capture(local.init, local.start, child.terms));
+      }
+      references.push({ term: i, definition: index, inverted: ref.inverted });
+    });
+    return {
+      terms,
+      guard: {
+        line: loc.line,
+        column: loc.column + 1,
+        expression: source(node),
+        terms: terms.map(source),
+        mode,
+        references,
+      },
+    };
+  }
+  return { ...describe(expr, position, scope), definitions, captures };
 }
 
 export function instrument(code: string, file: string) {
@@ -91,52 +208,51 @@ export function instrument(code: string, file: string) {
   while (code.includes(prefix) || Array.from(identifiers).some((n) => n.startsWith(prefix)))
     prefix += '_';
   const observe = `${prefix}Probe`;
-  t.traverseFast(ast, (node) => {
-    if (
-      !t.isJSXOpeningElement(node) ||
-      !t.isJSXIdentifier(node.name) ||
-      !controls.has(node.name.name)
-    )
-      return;
-    const prop = disabledProp(node);
-    if (
-      !prop?.loc ||
-      prop.start == null ||
-      prop.end == null ||
-      !t.isJSXExpressionContainer(prop.value)
-    )
-      return;
-    const expr = prop.value.expression;
-    if (!t.isExpression(expr) || !isSafe(expr) || expr.start == null || expr.end == null) return;
-    const { terms, mode } = operands(expr);
-    const name = prefix + sites.length;
-    const source = (term: t.Expression) => {
-      if (term.start == null || term.end == null)
-        throw Error('WhyState requires AST source ranges');
-      return code.slice(term.start, term.end);
-    };
-    sites.push({
-      file,
-      line: prop.loc.start.line,
-      column: prop.loc.start.column + 1,
-      tag: node.name.name,
-      expression: source(expr),
-      terms: terms.map(source),
-      mode,
-    });
-    // Replace only the JSX delimiters. Native JS still owns evaluation order,
-    // short-circuiting, receiver binding and the exact return value.
-    output.overwrite(prop.start, expr.start, `{...${name}((${observe})=>(`);
-    output.overwrite(expr.end, prop.end, '))}');
-    terms.forEach((term, i) => {
-      if (term.start == null || term.end == null) throw Error('Missing operand range');
-      output.appendRight(term.start, `${observe}(${i},(`);
-      output.appendLeft(term.end, '))');
-    });
+  const probes = new Map<t.Expression, string>();
+  function capture(init: t.Expression, start: number, terms: t.Expression[]) {
+    const existing = probes.get(init);
+    if (existing) return existing;
+    const probe = `${prefix}Local${probes.size}`;
+    probes.set(init, probe);
+    output.appendLeft(start, `const ${probe}=${prefix}Capture(${terms.length});`);
+    wrapTerms(output, terms, `${probe}.read`);
+    return probe;
+  }
+
+  traverse.default(ast, {
+    JSXOpeningElement({ node, scope }) {
+      if (!t.isJSXIdentifier(node.name) || !controls.has(node.name.name)) return;
+      const prop = disabledProp(node);
+      if (
+        !prop?.loc ||
+        prop.start == null ||
+        prop.end == null ||
+        !t.isJSXExpressionContainer(prop.value)
+      )
+        return;
+      const expr = prop.value.expression;
+      if (!t.isExpression(expr) || !isSafe(expr) || expr.start == null || expr.end == null) return;
+      const { guard, terms, definitions, captures } = planSite(
+        code,
+        expr,
+        prop.loc.start,
+        scope,
+        capture,
+      );
+      const name = prefix + sites.length;
+      sites.push({ ...guard, definitions, file, tag: node.name.name });
+      // JS retains the original evaluation order, short circuits and receiver binding.
+      const args = captures.length ? `,${captures.join(',')}` : '';
+      output.overwrite(prop.start, expr.start, `{...${name}((${observe})=>(`);
+      output.overwrite(expr.end, prop.end, `)${args})}`);
+      wrapTerms(output, terms, observe);
+    },
   });
   if (!sites.length) return;
+  const helpers = [`bind as ${prefix}Bind`];
+  if (probes.size) helpers.push(`capture as ${prefix}Capture`);
   const declarations = [
-    `import {bind as ${prefix}Bind} from '${runtimeId}';`,
+    `import {${helpers.join(',')}} from '${runtimeId}';`,
     ...sites.map(
       (site, i) =>
         `const ${prefix}${i}=${prefix}Bind(${JSON.stringify(site)},fn=>import.meta.hot?.dispose(fn));`,

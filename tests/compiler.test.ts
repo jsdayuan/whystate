@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ts from 'typescript';
-import { attribute, blocker, context, createRegistry } from '../src/trace.js';
+import { context, evidence } from '../src/evidence.js';
+import { attribute, createRegistry } from '../src/trace.js';
 import { instrument, runtimeId } from '../src/transform.js';
 
 type Props = { disabled: unknown; [attribute]?: string };
@@ -11,12 +12,15 @@ const trace = new URL('../src/trace.ts', import.meta.url).href;
 const url = (source: string) =>
   `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const bridge = url(
-  `import {createRegistry} from '${trace}';export const {bind,decode}=createRegistry()`,
+  `export {capture} from '${trace}';import {createRegistry} from '${trace}';export const {bind,decode}=createRegistry()`,
 );
 
-async function compile(expression: string, enabled = true) {
+async function compile(
+  expression: string,
+  { enabled = true, setup = '' }: { enabled?: boolean; setup?: string } = {},
+) {
   const input = `import React from '${react}';
- export default (data:unknown) => <button disabled={${expression}} />;`;
+ export default (data:unknown) => { ${setup} return <button disabled={${expression}} />; };`;
   const code = enabled ? instrument(input, 'Form.tsx')?.code : input;
   assert.ok(code);
   const js = ts.transpileModule(code.replace(runtimeId, bridge), {
@@ -50,14 +54,14 @@ test('same JSX site, separate snapshots, a skipped getter cannot run', async () 
   assert.deepEqual(first.snapshot?.states, ['false', 'true', 'skipped']);
   assert.deepEqual(second.snapshot?.states, ['false', 'false', 'false']);
   assert.ok(first.snapshot);
-  assert.equal(blocker(first.snapshot), 1);
+  assert.equal(evidence({ ...first.snapshot, nativeDisabled: true }).cause?.decisive, 1);
   assert.equal(first.snapshot.site.line, 2);
   assert.match(context({ ...first.snapshot, nativeDisabled: true }), /data.blocked: skipped/);
 });
 
 test('native and instrumented calls agree on order, receiver, counts and object identity', async () => {
   const expression = '(data.left() && data.middle) || data.right()';
-  const plain = await compile(expression, false);
+  const plain = await compile(expression, { enabled: false });
   const traced = await compile(expression);
   const sentinel = { secret: 'not-for-the-agent' };
   for (const left of [true, false]) {
@@ -84,7 +88,7 @@ test('native and instrumented calls agree on order, receiver, counts and object 
     assert.equal(result.value, original.value);
     assert.equal(result.value, sentinel);
     assert.ok(result.snapshot);
-    assert.equal(blocker(result.snapshot), undefined);
+    assert.equal(evidence({ ...result.snapshot, nativeDisabled: true }).cause, undefined);
     assert.doesNotMatch(JSON.stringify(result.snapshot), /not-for-the-agent/);
   }
 });
@@ -146,6 +150,8 @@ test('site disposal invalidates old tokens instead of showing stale hot reload r
       expression: 'a',
       terms: ['a'],
       mode: 'single',
+      references: [],
+      definitions: [],
     },
     (cleanup) => {
       dispose = cleanup;
@@ -156,4 +162,122 @@ test('site disposal invalidates old tokens instead of showing stale hot reload r
   dispose();
   assert.equal(registry.decode(props[attribute]), undefined);
   assert.equal(registry.decode('0:invalid'), undefined);
+});
+
+test('traces inverted AND through two aliases and never replays a getter or method', async () => {
+  const setup = `
+    const ready:boolean=(data.hasAccess() && data.valid) as boolean;
+    const invalid=!ready!;
+    const stop=invalid || data.busy;
+  `;
+  const native = await compile('stop', { setup, enabled: false });
+  const transformed = await compile('stop', { setup });
+  for (const allowed of [false, true]) {
+    const calls: string[] = [];
+    const input = {
+      hasAccess() {
+        assert.equal(this, input);
+        calls.push('access');
+        return allowed;
+      },
+      get valid() {
+        calls.push('valid');
+        return true;
+      },
+      get busy() {
+        calls.push('busy');
+        return false;
+      },
+    };
+    const baseline = native(input);
+    const expected = calls.splice(0);
+    const { value, snapshot } = transformed(input);
+    assert.ok(snapshot);
+    assert.equal(value, baseline.value);
+    const inspection = { ...snapshot, nativeDisabled: !!value };
+    const { frames, cause } = evidence(inspection);
+    assert.deepEqual(
+      frames.map((f) => f.guard.expression),
+      ['stop', 'invalid || data.busy', '!ready!', '(data.hasAccess() && data.valid) as boolean'],
+    );
+    assert.deepEqual(
+      frames.map((f) => f.result),
+      [!allowed, !allowed, !allowed, allowed],
+    );
+    if (!allowed) {
+      assert.equal(cause?.guard.expression, '(data.hasAccess() && data.valid) as boolean');
+      assert.equal(cause?.decisive, 0);
+      assert.match(context(inspection), /data.valid: skipped/);
+      assert.match(context(inspection), /data.hasAccess\(\): false ← decisive/);
+    } else assert.equal(cause, undefined);
+    assert.deepEqual(calls, expected);
+  }
+});
+
+test('the selected block owns its const, while a mutable binding terminates the trace', async () => {
+  const setup = `
+    const stop=data.outer;
+    if(data.inner) {
+      const stop=data.inside || data.pending;
+      return <button disabled={stop}/>;
+    }
+    return <button disabled={stop}/>;
+  `;
+  const render = await compile('stop', { setup });
+  const inner = render({ inner: true, inside: false, pending: true }).snapshot;
+  const outer = render({ inner: false, outer: false }).snapshot;
+  assert.equal(inner?.site.definitions[0]?.expression, 'data.inside || data.pending');
+  assert.equal(outer?.site.definitions[0]?.expression, 'data.outer');
+  assert.equal(inner?.disabled, true);
+  assert.equal(outer?.disabled, false);
+  const mutable = await compile('stop', { setup: 'let stop = data.outer; stop = false;' });
+  assert.deepEqual(mutable({ outer: true }).snapshot?.site.definitions, []);
+});
+
+test('a skipped reference stays out of the explanation even if the const was computed', async () => {
+  const render = await compile('data.stop || other', {
+    setup: 'const other=data.first || data.second;',
+  });
+  const skipped = render({ stop: true, first: true }).snapshot;
+  const used = render({ stop: false, first: false, second: true }).snapshot;
+  assert.ok(skipped && used);
+  assert.doesNotMatch(context({ ...skipped, nativeDisabled: true }), /data.first|data.second/);
+  assert.match(context({ ...used, nativeDisabled: true }), /data.second: true ← decisive/);
+  assert.equal(evidence({ ...skipped, nativeDisabled: true }).frames.length, 1);
+});
+
+test('two JSX sites and a shared dependency use one initializer and preserve object identity', async () => {
+  const setup = `
+    const shared=data.load();
+    const a=shared && data.enabled;
+    const b=shared || data.pending;
+    if (data.first) return <input disabled={a || b}/>;
+  `;
+  const render = await compile('b', { setup });
+  let calls = 0;
+  const secret = { key: 'private-value' };
+  for (const first of [true, false]) {
+    const r = render({
+      first,
+      enabled: false,
+      load() {
+        calls++;
+        return secret;
+      },
+    });
+    assert.equal(r.value, secret);
+    assert.ok(r.snapshot);
+    const message = context({ ...r.snapshot, nativeDisabled: true });
+    assert.equal(message.split('const shared =').length - 1, 1);
+    assert.doesNotMatch(message, /private-value/);
+  }
+  assert.equal(calls, 2);
+});
+
+test('compound conditions and DOM overrides never blame a single nested operand', async () => {
+  const render = await compile('stop', { setup: 'const stop=data.a && data.b;' });
+  const snapshot = render({ a: true, b: true }).snapshot;
+  assert.ok(snapshot);
+  assert.equal(evidence({ ...snapshot, nativeDisabled: true }).cause?.guard.expression, 'stop');
+  assert.equal(evidence({ ...snapshot, nativeDisabled: false }).cause, undefined);
 });
