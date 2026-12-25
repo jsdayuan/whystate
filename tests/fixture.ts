@@ -8,7 +8,7 @@ const trace = new URL('../src/trace.ts', import.meta.url).href;
 const url = (source: string) =>
   `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const bridge = url(
-  `export {capture} from '${trace}';import {createRegistry} from '${trace}';export const {bind,decode,pass}=createRegistry()`,
+  `export {memo,state,request,runHook,hookReturn} from '${new URL('../src/hook-runtime.ts', import.meta.url).href}';export {capture} from '${trace}';import {createRegistry} from '${trace}';export const {bind,decode,pass}=createRegistry()`,
 );
 
 export async function component<T>(source: string, file = 'Form.tsx', enabled = true) {

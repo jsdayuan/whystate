@@ -10,6 +10,7 @@ export interface Frame {
 // A true OR or a false AND has one decisive operand. The opposite outcomes
 // require every operand and must not be attributed to one arbitrarily.
 function decisiveTerm(guard: Guard, result: boolean, states: Status[]) {
+  if (states.every((state) => state === 'skipped')) return undefined;
   if (guard.mode === 'single') return 0;
   if ((guard.mode === 'any' && result) || (guard.mode === 'all' && !result)) {
     const index = states.indexOf(result ? 'true' : 'false');
@@ -54,6 +55,19 @@ export function evidence(snapshot: Inspection) {
   return { frames, cause };
 }
 
+export function cached(frame: Frame) {
+  return (
+    'name' in frame.guard && frame.guard.hook?.kind === 'memo' && frame.guard.hook.reused === true
+  );
+}
+
+export function lastRequest(frame: Frame) {
+  const guard = frame.guard;
+  if (!('name' in guard) || guard.hook?.kind !== 'state') return;
+  const call = guard.hook.calls[frame.states.indexOf('true')];
+  return call ? `${guard.hook.setter} · ${call.line}:${call.column}` : undefined;
+}
+
 export function context(snapshot: Inspection) {
   const { site, disabled } = snapshot;
   const { frames } = evidence(snapshot);
@@ -64,14 +78,28 @@ export function context(snapshot: Inspection) {
     `Browser :disabled: ${snapshot.nativeDisabled}`,
     'Runtime truthiness (skipped = not evaluated):',
   ];
-  for (const { guard, states, result, decisive } of frames) {
+  for (const frame of frames) {
+    const { guard, states, result, decisive } = frame;
     if ('name' in guard) {
-      const code = guard.component
-        ? `<${guard.component} ${guard.name}={${guard.expression}} />`
-        : `const ${guard.name} = ${guard.expression}`;
-      lines.push(
-        `${guard.file ?? site.file}:${guard.line}:${guard.column} · ${code} (truthiness: ${result})`,
-      );
+      const location = `${guard.file ?? site.file}:${guard.line}:${guard.column}`;
+      if (guard.hook?.kind === 'state') {
+        lines.push(`${location} · useState ${guard.name} (truthiness: ${result})`);
+        const request = lastRequest(frame);
+        if (request)
+          lines.push(
+            `Last directly observed setter request before render: ${request}. This is not proof of a commit.`,
+          );
+        continue;
+      }
+      const code =
+        guard.hook?.kind === 'memo'
+          ? `${guard.name} · useMemo ${cached(frame) ? 'reused (flags from cached computation)' : 'computed'}: ${guard.expression}`
+          : guard.hook?.kind === 'return'
+            ? `${guard.hook.name} returned ${guard.expression}`
+            : guard.component
+              ? `<${guard.component} ${guard.name}={${guard.expression}} />`
+              : `const ${guard.name} = ${guard.expression}`;
+      lines.push(`${location} · ${code} (truthiness: ${result})`);
     }
     guard.terms.forEach((term, i) => {
       lines.push(`- ${term}: ${states[i]}${i === decisive ? ' ← decisive' : ''}`);

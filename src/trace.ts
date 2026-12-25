@@ -23,6 +23,10 @@ export interface Definition extends Guard {
   name: string;
   file?: string;
   component?: string;
+  hook?:
+    | { kind: 'state'; setter: string | null; calls: Position[] }
+    | { kind: 'memo'; reused?: boolean }
+    | { kind: 'return'; name: string };
 }
 
 export interface Site extends Guard {
@@ -50,7 +54,7 @@ export function capture(width: number) {
     flags[index] = value ? '1' : '0';
     return value;
   }
-  return { read, flags };
+  return { read, flags, source: undefined as string | undefined };
 }
 
 type Capture = ReturnType<typeof capture>;
@@ -82,13 +86,15 @@ function createLinks() {
       links.set(element.props, sources);
     return element;
   }
-  function attach(token: string, slots: string[], props: unknown) {
+  function attach(token: string, slots: string[], props: unknown, definitions: Capture[]) {
     if (!slots.length) return token;
     const origins = props && typeof props === 'object' ? links.get(props) : undefined;
     // One length-delimited segment per distinct input. A shared or recursive
     // component tree must not duplicate unbounded histories into a DOM attribute.
     for (const name of slots) {
-      const source = origins?.get(name);
+      const source = name.startsWith('#')
+        ? definitions[Number(name.slice(1))]?.source
+        : origins?.get(name);
       if (!source || token.length + source.length > maxLinkedLength) token += ';0:';
       else token += `;${source.length}:${source}`;
     }
@@ -108,9 +114,14 @@ function unpack(flags: string, site: Site) {
     );
   };
   const root = states(site);
-  const definitions = site.definitions.map(states);
+  const reused = new Set<number>();
+  const definitions = site.definitions.map((def, index) => {
+    const bits = states(def);
+    if (def.hook?.kind === 'memo' && flags[offset++] === '1') reused.add(index);
+    return bits;
+  });
   if (offset !== flags.length) return;
-  return { root, definitions };
+  return { root, definitions, reused };
 }
 
 // Flatten linked sites in dependency order so the inspector and agent use
@@ -136,13 +147,16 @@ function decodeSnapshot(token: string, sites: Map<number, Entry>): Snapshot | un
       const end = cursor + Number(segment[1]);
       if (end > encoded.length) return;
       if (end > cursor) {
-        const parent = read(encoded.slice(cursor, end), name);
+        const isHook = name.startsWith('#');
+        const parent = read(encoded.slice(cursor, end), isHook ? '#return' : name);
         if (parent) {
           origins.set(name, { index: definitions.length, result: parent.result });
           definitions.push({
             ...parent.guard,
-            name,
-            component: parent.site.tag,
+            name: isHook ? parent.site.tag : name,
+            ...(isHook
+              ? { hook: { kind: 'return' as const, name: parent.site.tag } }
+              : { component: parent.site.tag }),
             file: parent.site.file,
           });
           values.push(parent.states);
@@ -173,7 +187,15 @@ function decodeSnapshot(token: string, sites: Map<number, Entry>): Snapshot | un
     site.definitions.forEach((def, index) => {
       const states = state.definitions[index];
       if (!states) throw Error('Missing definition flags');
-      definitions.push({ ...def, ...resolve(def, states), file: site.file });
+      if (state.reused.has(index)) {
+        // The guard ran earlier. Its dependencies may be different now.
+        definitions.push({
+          ...def,
+          file: site.file,
+          hook: { kind: 'memo', reused: true },
+          references: [],
+        });
+      } else definitions.push({ ...def, ...resolve(def, states), file: site.file });
       values.push(states);
     });
     return { site, guard: resolve(site, state.root), states: state.root, result: flags[0] === '1' };
@@ -210,7 +232,7 @@ export function createRegistry() {
       if (site.prop && typeof disabled !== 'boolean') return { disabled, [attribute]: '' };
       let token = `${id}:${disabled ? '1' : '0'}${root.flags.join('')}`;
       for (const entry of definitions) token += entry.flags.join('');
-      return { disabled, [attribute]: attach(token, slots, props) };
+      return { disabled, [attribute]: attach(token, slots, props, definitions) };
     };
   }
   function decode(token: string | null): Snapshot | undefined {

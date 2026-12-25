@@ -74,6 +74,7 @@ aside .linked .root-expression{font:500 var(--size)/1.4 var(--mono);color:#88ddf
 .name{overflow-wrap:anywhere;min-width:0;color:#8edcff}
 .location{overflow-wrap:anywhere;min-width:0;font-size:.78em;text-decoration:underline;text-underline-offset:3px;color:var(--muted)}
 .location:hover{color:var(--lime)}
+.hook{font:500 .84em/1.6 var(--mono);color:var(--lime);overflow-wrap:anywhere}
 .outcome{margin-left:auto}
 .formula{margin:5px 0 6px;color:#adb2bb;overflow-wrap:anywhere;font:500 .88em/1.5 var(--mono)}
 .linked .definition {font-size:var(--size)}
@@ -93,6 +94,25 @@ aside .linked .root-expression{font:500 var(--size)/1.4 var(--mono);color:#88ddf
  :host([data-docked]) .dense .root-expression{margin:10px 0}
  :host([data-docked]) .dense+.summary{margin-top:8px;padding-top:10px}
  :host([data-docked]) .dense~.copy{margin-top:12px}
+}
+aside {display:flex;flex-direction:column}
+aside > *{flex-shrink:0}
+aside section{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;min-height:0}
+@media(min-width:851px){
+ :host([data-docked]) aside {height:calc(100dvh - var(--head,72px))}
+}
+@media(max-width:850px){
+ :host([data-docked]) aside section {overflow:visible;flex:none}
+}
+@media(max-height:920px) and (min-width:851px){
+ :host([data-docked]) header{height:52px;font-size:22px}
+ :host([data-docked]) .flex{margin-top:11px;font-size:18px}
+ :host([data-docked]) .source{font-size:16px}
+ :host([data-docked]) .dense h2{font-size:22px;margin-bottom:5px}
+ :host([data-docked]) .dense .definition+.definition{margin-top:4px;padding-top:5px}
+ :host([data-docked]) .dense .row{padding-block:3px}
+ :host([data-docked]) .dense+.summary strong{font-size:20px}
+ :host([data-docked]) .dense+.summary p{font-size:15px}
 }
 @media(max-width:510px) {
  aside {padding:0 18px 22px}

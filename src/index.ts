@@ -18,7 +18,7 @@ export function whyState(): Plugin {
       return null;
     },
     transform(code, id, options) {
-      if (options?.ssr || !/\.[jt]sx(?:\?v=[^&]+)?$/.test(id) || id.startsWith('\0')) return;
+      if (options?.ssr || !/\.[jt]sx?(?:\?v=[^&]+)?$/.test(id) || id.startsWith('\0')) return;
       const file = normalizePath(relative(root, resolve(id.split('?')[0] ?? id)));
       if (
         file.startsWith('../') ||

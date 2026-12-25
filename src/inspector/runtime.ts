@@ -4,6 +4,7 @@ import { styles } from './styles.js';
 
 const registry = createRegistry();
 
+export { hookReturn, memo, request, runHook, state } from '../hook-runtime.js';
 export { capture } from '../trace.js';
 export const { bind, pass } = registry;
 

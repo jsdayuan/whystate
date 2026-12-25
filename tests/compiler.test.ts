@@ -261,3 +261,44 @@ test('compound conditions and DOM overrides never blame a single nested operand'
   assert.equal(evidence({ ...snapshot, nativeDisabled: true }).cause?.guard.expression, 'stop');
   assert.equal(evidence({ ...snapshot, nativeDisabled: false }).cause, undefined);
 });
+
+test('a boolean hook can throw and recover without leaving a stale call frame', async () => {
+  const render = await compile('!allowed', {
+    setup: `
+    function useAccess(){ if(data.error) throw data.error;return data.check() && data.ready; }
+    const allowed=useAccess();
+ `,
+  });
+  const reason = Error('unavailable');
+  assert.throws(
+    () => render({ error: reason }),
+    (e) => e === reason,
+  );
+  let count = 0;
+  const { snapshot } = render({
+    check() {
+      count++;
+      return false;
+    },
+    get ready() {
+      throw Error('skipped');
+    },
+  });
+  assert.ok(snapshot);
+  assert.equal(count, 1);
+  const text = context({ ...snapshot, nativeDisabled: true });
+  assert.match(text, /useAccess returned/);
+  assert.match(text, /data.ready: skipped/);
+});
+
+test('memo cache retains object identity and previous flags without invoking the computation again', async () => {
+  const { memo } = await import('../src/hook-runtime.js');
+  const value = { id: 1 };
+  const first = memo(2);
+  const stored = first.evaluate(() => first.read(0, value) || first.read(1, undefined));
+  assert.equal(first.unwrap(stored), value);
+  const second = memo(2);
+  assert.equal(second.unwrap(stored), value);
+  assert.deepEqual(first.flags, ['1', '-', '0']);
+  assert.deepEqual(second.flags, ['1', '-', '1']);
+});

@@ -4,9 +4,9 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Deploy } from './Deploy.js';
 import { Icon } from './Icon.js';
+import { Review } from './Review.js';
 import './style.css';
 
-const defaults = { testsPassing: true, approved: false, deploying: false };
 const settings = [
   ['testsPassing', 'flask', 'Tests passing', '测试通过'],
   ['approved', 'lock', 'Approval granted', '审批通过'],
@@ -15,8 +15,16 @@ const settings = [
 
 function Playground() {
   const [zh, setZh] = useState(false);
-  const [state, setState] = useState(defaults);
-  const { testsPassing, approved } = state;
+  const [testsPassing, setTestsPassing] = useState(true);
+  const [approved, setApproved] = useState(false);
+  const [deploying, setDeploying] = useState(false);
+  const state = { testsPassing, approved, deploying };
+  function toggle(key: keyof typeof state) {
+    if (key === 'approved') setApproved((v) => !v);
+    if (key === 'testsPassing') setTestsPassing((v) => !v);
+    if (key === 'deploying') setDeploying((v) => !v);
+  }
+  const [review, setReview] = useState(false);
   const [version, reset] = useState(0);
   useEffect(() => {
     document.documentElement.lang = zh ? 'zh-CN' : 'en';
@@ -36,6 +44,16 @@ function Playground() {
           <span className="label">{zh ? '演练场' : 'Playground'}</span>
         </div>
         <nav>
+          <button
+            type="button"
+            aria-pressed={review}
+            onClick={() => {
+              reset((v) => v + 1);
+              setReview((v) => !v);
+            }}
+          >
+            {review ? (zh ? '部署示例' : 'Release') : zh ? '缓存示例' : 'Hooks'}
+          </button>
           <button type="button" onClick={() => window.dispatchEvent(new Event('whystate:pick'))}>
             <kbd>Alt + W</kbd>
             {zh ? '检查' : 'Inspect'}
@@ -54,38 +72,44 @@ function Playground() {
                 ? '切换条件，观察判断过程实时更新。'
                 : 'Change the conditions. Watch the trace update.'}
             </p>
-            <div className="card" data-example={version}>
-              <h2>
-                <Icon name="box" />
-                {zh ? '部署版本' : 'Deploy release'}
-                <code>v1.4.0</code>
-              </h2>
-              {settings.map(([key, icon, en, cn]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="switch"
-                  aria-checked={state[key]}
-                  className="flag"
-                  onClick={() => setState((current) => ({ ...current, [key]: !current[key] }))}
-                >
-                  <Icon name={icon} />
-                  {zh ? cn : en}
-                  <span />
-                </button>
-              ))}
-              <Deploy
-                key={version}
-                zh={zh}
-                checksFailed={!testsPassing || !approved}
-                deploying={state.deploying}
-              />
-            </div>
+            {review ? (
+              <Review zh={zh} version={version} key={version} />
+            ) : (
+              <div className="card" data-example={version}>
+                <h2>
+                  <Icon name="box" />
+                  {zh ? '部署版本' : 'Deploy release'}
+                  <code>v1.4.0</code>
+                </h2>
+                {settings.map(([key, icon, en, cn]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="switch"
+                    aria-checked={state[key]}
+                    className="flag"
+                    onClick={() => toggle(key)}
+                  >
+                    <Icon name={icon} />
+                    {zh ? cn : en}
+                    <span />
+                  </button>
+                ))}
+                <Deploy
+                  key={version}
+                  zh={zh}
+                  checksFailed={!testsPassing || !approved}
+                  deploying={deploying}
+                />
+              </div>
+            )}
             <button
               className="reset"
               type="button"
               onClick={() => {
-                setState(defaults);
+                setTestsPassing(true);
+                setApproved(false);
+                setDeploying(false);
                 reset((v) => v + 1);
               }}
             >

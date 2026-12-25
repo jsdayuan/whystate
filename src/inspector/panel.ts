@@ -1,4 +1,4 @@
-import { context, evidence, type Frame } from '../evidence.js';
+import { cached, context, evidence, type Frame, lastRequest } from '../evidence.js';
 import type { Inspection } from '../trace.js';
 
 const shapes = {
@@ -113,6 +113,7 @@ function traceView(snapshot: Inspection, frames: Frame[], zh: boolean) {
     }
     const file = guard.file ?? site.file;
     const name = guard.component ? `${guard.component}.${guard.name}` : guard.name;
+    const kind = guard.hook?.kind;
     const group = el('div', 'definition');
     const label = el('div', 'binding');
     const prefix = guard.component || file !== site.file ? `${file.split('/').at(-1)}:` : 'L';
@@ -125,6 +126,31 @@ function traceView(snapshot: Inspection, frames: Frame[], zh: boolean) {
     copyAction(link, link.title, zh);
     label.append(el('span', 'name', name), link, el('span', 'outcome', String(result)));
     group.append(label);
+    if (kind === 'state') {
+      const request = lastRequest(frame);
+      label.insertBefore(el('span', 'hook', 'useState'), link);
+      if (request) group.append(el('div', 'hook', (zh ? '最近调用 ' : 'Last request ') + request));
+      content.append(group);
+      continue;
+    }
+    if (kind === 'memo') {
+      const reuse = cached(frame);
+      group.append(
+        el(
+          'div',
+          'hook',
+          reuse
+            ? zh
+              ? 'useMemo · 以下为缓存时的判断'
+              : 'useMemo · cached · values from last computation'
+            : zh
+              ? 'useMemo · 本轮计算'
+              : 'useMemo · computed this render',
+        ),
+      );
+    }
+    if (kind === 'return')
+      group.append(el('div', 'hook', zh ? '自定义 Hook 返回值' : 'Custom Hook return'));
     if (guard.mode !== 'single') group.append(el('div', 'formula', guard.expression));
     group.append(tree);
     content.append(group);

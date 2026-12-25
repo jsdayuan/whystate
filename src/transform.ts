@@ -1,8 +1,9 @@
 import { parse } from '@babel/parser';
-import traverse, { type Scope } from '@babel/traverse';
+import traverse, { type NodePath, type Scope } from '@babel/traverse';
 import * as t from '@babel/types';
 import MagicString from 'magic-string';
 import { componentProps, exposeArrowProps, inputFor, wrapComponent } from './component.js';
+import { customCall, hookName, memoResult, stateTracker } from './hooks.js';
 import type { Definition, Guard, Position, Site } from './trace.js';
 
 export const runtimeId = 'virtual:whystate/runtime';
@@ -155,13 +156,20 @@ function planSite(
   expr: t.Expression,
   position: Position,
   scope: Scope,
-  capture: (init: t.Expression, start: number, terms: t.Expression[]) => string,
+  capture: (
+    init: t.Expression,
+    start: number,
+    terms: t.Expression[],
+    custom?: string,
+    memo?: t.Expression,
+  ) => string,
+  states: ReturnType<typeof stateTracker>,
 ) {
   let props: string | undefined;
   let arrow: t.ArrowFunctionExpression | undefined;
   const definitions: Definition[] = [];
   const captures: string[] = [];
-  const indices = new Map<t.Expression, number>();
+  const indices = new Map<t.Node, number>();
   function source(term: t.Expression) {
     if (term.start == null || term.end == null) throw Error('WhyState requires expression ranges');
     return code.slice(term.start, term.end);
@@ -185,15 +193,33 @@ function planSite(
         return;
       }
       if (ref.member) return;
+      const state = states.find(owner, scope, ref.name, term.start);
+      if (state) {
+        let index = indices.get(state.key);
+        if (index === undefined) {
+          index = definitions.length;
+          indices.set(state.key, index);
+          definitions.push(state.definition);
+          captures.push(state.probe);
+        }
+        references.push({ term: i, definition: index, inverted: ref.inverted });
+        return;
+      }
       const local = localInitializer(owner, ref.name, term.start);
       if (!local) return;
       let index = indices.get(local.init);
       if (index === undefined) {
-        const child = describe(local.init, local.position, local.scope);
+        const call = t.isCallExpression(local.init) ? local.init : undefined;
+        const memo = call && memoResult(local.scope, call);
+        const custom = call && customCall(local.scope, call);
+        const child = describe(memo ?? local.init, local.position, local.scope);
         index = definitions.length;
         indices.set(local.init, index);
-        definitions.push({ ...child.guard, name: ref.name });
-        captures.push(capture(local.init, local.start, child.terms));
+        const def: Definition = { ...child.guard, name: ref.name };
+        if (memo) def.hook = { kind: 'memo' };
+        if (custom) def.inputs = [{ name: `#${index}`, term: 0, inverted: false }];
+        definitions.push(def);
+        captures.push(capture(local.init, local.start, child.terms, custom, memo));
       }
       references.push({ term: i, definition: index, inverted: ref.inverted });
     });
@@ -215,10 +241,16 @@ function planSite(
 }
 
 export function instrument(code: string, file: string) {
-  if (!code.includes('disabled') && !/<[A-Z]/.test(code)) return;
+  const jsx = file.endsWith('x');
+  if (!(jsx && (code.includes('disabled') || /<[A-Z]/.test(code))) && !/\buse[A-Z0-9]/.test(code))
+    return;
   const ast = parse(code, {
     sourceType: 'module',
-    plugins: file.endsWith('.tsx') ? ['jsx', 'typescript'] : ['jsx'],
+    plugins: file.endsWith('.tsx')
+      ? ['jsx', 'typescript']
+      : file.endsWith('.ts')
+        ? ['typescript']
+        : ['jsx'],
   });
   const output = new MagicString(code);
   const sites: Site[] = [];
@@ -231,35 +263,57 @@ export function instrument(code: string, file: string) {
     prefix += '_';
   const observe = `${prefix}Probe`;
   const probes = new Map<t.Expression, string>();
-  function capture(init: t.Expression, start: number, terms: t.Expression[]) {
+  const states = stateTracker(output, prefix);
+  let usesMemo = false;
+  let usesRun = false;
+  let usesReturn = false;
+  function capture(
+    init: t.Expression,
+    start: number,
+    terms: t.Expression[],
+    custom?: string,
+    memo?: t.Expression,
+  ) {
     const existing = probes.get(init);
     if (existing) return existing;
     const probe = `${prefix}Local${probes.size}`;
     probes.set(init, probe);
+    if (memo && init.start != null && init.end != null && memo.start != null && memo.end != null) {
+      usesMemo = true;
+      output.appendLeft(start, `const ${probe}=${prefix}Memo(${terms.length});`);
+      output.appendRight(init.start, `${probe}.unwrap(`);
+      output.appendLeft(init.end, ')');
+      output.appendRight(memo.start, `${probe}.evaluate(()=>(`);
+      wrapTerms(output, terms, `${probe}.read`);
+      output.appendLeft(memo.end, '))');
+      return probe;
+    }
     output.appendLeft(start, `const ${probe}=${prefix}Capture(${terms.length});`);
     wrapTerms(output, terms, `${probe}.read`);
+    if (custom && init.start != null && init.end != null) {
+      usesRun = true;
+      output.appendRight(init.start, `${prefix}Run(${probe},${custom},()=>(`);
+      output.prependLeft(init.end, '))');
+    }
     return probe;
   }
 
   const arrows = new Set<t.ArrowFunctionExpression>();
   let usesPass = false;
-  function instrumentProp(prop: t.JSXAttribute, tag: string, scope: Scope, componentProp?: string) {
-    if (
-      !prop.loc ||
-      prop.start == null ||
-      prop.end == null ||
-      !t.isJSXExpressionContainer(prop.value)
-    )
-      return false;
-    const expr = prop.value.expression;
-    if (!t.isExpression(expr) || !isSafe(expr) || expr.start == null || expr.end == null)
-      return false;
+  function observation(
+    expr: t.Expression,
+    tag: string,
+    scope: Scope,
+    position: Position,
+    componentProp?: string,
+  ) {
     const { guard, terms, definitions, captures, props, arrow } = planSite(
       code,
       expr,
-      prop.loc.start,
+      position,
       scope,
       capture,
+      states,
     );
     const name = prefix + sites.length;
     sites.push({
@@ -273,16 +327,59 @@ export function instrument(code: string, file: string) {
     const input = arrow ? `${prefix}Props` : props;
     const args =
       captures.length || input ? `,[${captures.join(',')}]${input ? `,${input}` : ''}` : '';
+    return { terms, open: `${name}((${observe})=>(`, close: `)${args})` };
+  }
+
+  function traceReturn(fn: NodePath<t.Function>, expr: t.Expression, scope: Scope) {
+    const hook = hookName(fn, scope);
+    if (
+      !hook ||
+      expr.start == null ||
+      expr.end == null ||
+      !expr.loc ||
+      !isSafe(expr) ||
+      t.isArrayExpression(expr) ||
+      t.isObjectExpression(expr) ||
+      t.isFunction(expr)
+    )
+      return;
+    const { open, close, terms } = observation(expr, hook, scope, expr.loc.start, '#return');
+    usesReturn = true;
+    output.appendRight(expr.start, `${prefix}Return(${hook},${open}`);
+    wrapTerms(output, terms, observe);
+    output.appendLeft(expr.end, `${close})`);
+  }
+
+  function instrumentProp(prop: t.JSXAttribute, tag: string, scope: Scope, componentProp?: string) {
+    if (
+      !prop.loc ||
+      prop.start == null ||
+      prop.end == null ||
+      !t.isJSXExpressionContainer(prop.value)
+    )
+      return false;
+    const expr = prop.value.expression;
+    if (!t.isExpression(expr) || !isSafe(expr) || expr.start == null || expr.end == null)
+      return false;
+    const { open, close, terms } = observation(expr, tag, scope, prop.loc.start, componentProp);
     const start = componentProp
       ? `${componentProp}={${prefix}Send(${JSON.stringify(componentProp)},`
       : '{...';
-    output.overwrite(prop.start, expr.start, `${start}${name}((${observe})=>(`);
-    output.overwrite(expr.end, prop.end, `)${args})${componentProp ? ')' : ''}}`);
+    output.overwrite(prop.start, expr.start, start + open);
+    output.overwrite(expr.end, prop.end, close + (componentProp ? ')}' : '}'));
     wrapTerms(output, terms, observe);
     return true;
   }
 
   traverse.default(ast, {
+    ReturnStatement(path) {
+      const fn = path.getFunctionParent();
+      if (fn && path.node.argument) traceReturn(fn, path.node.argument, path.scope);
+    },
+    ArrowFunctionExpression(path) {
+      const body = path.node.body;
+      if (!t.isBlockStatement(body)) traceReturn(path, body, path.scope);
+    },
     JSXElement(path) {
       const node = path.node.openingElement;
       if (t.isJSXIdentifier(node.name) && controls.has(node.name.name)) {
@@ -305,6 +402,10 @@ export function instrument(code: string, file: string) {
   for (const arrow of arrows) exposeArrowProps(arrow, code, output, `${prefix}Props`);
   if (!sites.length) return;
   const helpers = [`bind as ${prefix}Bind`];
+  if (states.used()) helpers.push(`state as ${prefix}State`, `request as ${prefix}Request`);
+  if (usesMemo) helpers.push(`memo as ${prefix}Memo`);
+  if (usesRun) helpers.push(`runHook as ${prefix}Run`);
+  if (usesReturn) helpers.push(`hookReturn as ${prefix}Return`);
   if (usesPass) helpers.push(`pass as ${prefix}Pass`);
   if (probes.size) helpers.push(`capture as ${prefix}Capture`);
   const declarations = [
